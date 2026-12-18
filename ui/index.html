@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="broadway">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -7,42 +7,62 @@
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <div class="app">
-    <header class="titlebar pywebview-drag-region">
-      <div class="brand pywebview-drag-region">
-        <span class="brand-mark">&#9673;</span>
-        <span class="brand-name">DiscPlay</span>
-      </div>
-      <div class="win-controls">
-        <button id="btn-min" class="win-btn" title="Minimize" aria-label="Minimize">&#8211;</button>
-        <button id="btn-full" class="win-btn" title="Fullscreen" aria-label="Fullscreen">&#9633;</button>
-        <button id="btn-close" class="win-btn win-close" title="Close" aria-label="Close">&#10005;</button>
-      </div>
-    </header>
+  <!-- Shared frameless control bar (all themes). Auto-hides in Broadway. -->
+  <div class="top-hotzone" id="top-hotzone" aria-hidden="true"></div>
+  <header class="titlebar chrome pywebview-drag-region" id="chrome">
+    <div class="brand pywebview-drag-region">
+      <span class="brand-mark">&#9673;</span>
+      <span class="brand-name">DiscPlay</span>
+    </div>
+    <div class="chrome-tools">
+      <label class="theme-pick" title="Theme">
+        <span class="theme-pick-label">Theme</span>
+        <select id="theme" class="select"></select>
+      </label>
+      <div class="ctrl-slot" id="slot-chrome"></div>
+    </div>
+    <div class="win-controls">
+      <button id="btn-min" class="win-btn" title="Minimize" aria-label="Minimize">&#8211;</button>
+      <button id="btn-full" class="win-btn" title="Fullscreen (F11)" aria-label="Fullscreen">&#9633;</button>
+      <button id="btn-close" class="win-btn win-close" title="Close" aria-label="Close">&#10005;</button>
+    </div>
+  </header>
 
+  <!-- Shared playback controls: moved by app.js into the active theme's slot. -->
+  <div class="controls" id="shared-controls">
+    <button id="btn-listen" class="btn btn-primary">Listen</button>
+    <button id="btn-identify" class="btn" title="Identify Now (Space)">Identify Now</button>
+    <label class="toggle"><input type="checkbox" id="chk-auto" checked /> Auto</label>
+    <select id="device" class="select" title="Input device"></select>
+  </div>
+
+  <!-- ============ Theme: hifi (original placeholder) ============ -->
+  <div class="app theme-view" data-view="hifi">
     <main class="stage">
       <section class="cover-col">
         <div class="cover-frame" id="cover-frame">
-          <img id="cover" alt="" hidden />
-          <div class="cover-placeholder" id="cover-placeholder">
+          <img id="cover" class="js-cover" alt="" hidden />
+          <div class="cover-placeholder js-placeholder" id="cover-placeholder">
             <div class="placeholder-disc"></div>
             <span>No record yet</span>
+          </div>
+          <div class="fallback-art" id="hifi-fallback" hidden>
+            <img id="hifi-fallback-img" class="fallback-img" src="themes/broadway/broadway_fallback_cover.jpg" alt="" />
+            <div class="fallback-builtin" id="hifi-fallback-builtin" hidden>
+              <div class="placeholder-disc"></div>
+              <span class="fallback-onair">ON AIR</span>
+              <span>Now Playing</span>
+            </div>
           </div>
         </div>
       </section>
 
       <section class="info-col">
-        <p class="eyebrow" id="status">Idle</p>
-        <h1 id="title" class="title">Waiting for music</h1>
-        <p id="artist" class="artist">&nbsp;</p>
-        <p id="meta" class="meta">&nbsp;</p>
-
-        <div class="controls">
-          <button id="btn-listen" class="btn btn-primary">Listen</button>
-          <button id="btn-identify" class="btn">Identify Now</button>
-          <label class="toggle"><input type="checkbox" id="chk-auto" checked /> Auto</label>
-          <select id="device" class="select" title="Input device"></select>
-        </div>
+        <p class="eyebrow js-status" id="status">Idle</p>
+        <h1 id="title" class="title js-title">Waiting for music</h1>
+        <p id="artist" class="artist js-artist">&nbsp;</p>
+        <p id="meta" class="meta js-meta">&nbsp;</p>
+        <div class="ctrl-slot" id="slot-hifi"></div>
       </section>
     </main>
 
@@ -50,6 +70,80 @@
       <canvas id="viz"></canvas>
     </footer>
   </div>
+
+  <!-- ============ Theme: broadway (Real-Photo, Empty Street) ============ -->
+  <div class="bw-viewport theme-view" data-view="broadway">
+    <div class="bw-stage" id="bw-stage">
+      <img class="bw-plate" src="themes/broadway/broadway_empty_street.jpg" alt="" draggable="false" />
+
+      <!-- Upper billboard: album cover -->
+      <div class="bw-board bw-upper" id="bw-upper">
+        <div class="bw-bleed" id="bw-bleed"></div>
+        <div class="bw-square" id="bw-square">
+          <img id="bw-cover" class="bw-cover js-cover" alt="" hidden />
+          <div class="bw-standby js-placeholder" id="bw-standby">
+            <span class="bw-standby-name">DISCPLAY</span>
+            <span class="bw-standby-rule"></span>
+            <span class="bw-standby-sub">WAITING FOR MUSIC</span>
+          </div>
+          <!-- No-match fallback: Moon's broadway_fallback_cover.jpg if present, else built-in LED art -->
+          <div class="bw-fallback" id="bw-fallback" hidden>
+            <img id="bw-fallback-img" class="bw-cover" src="themes/broadway/broadway_fallback_cover.jpg" alt="" />
+            <div class="bw-fallback-builtin" id="bw-fallback-builtin" hidden>
+              <svg viewBox="0 0 400 400" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+                <defs>
+                  <radialGradient id="fbBg" cx="50%" cy="45%" r="70%">
+                    <stop offset="0" stop-color="#1b2230"/>
+                    <stop offset="1" stop-color="#05070a"/>
+                  </radialGradient>
+                  <radialGradient id="fbLabel" cx="50%" cy="50%" r="50%">
+                    <stop offset="0" stop-color="#ffd08a"/>
+                    <stop offset="1" stop-color="#ffb347"/>
+                  </radialGradient>
+                </defs>
+                <rect width="400" height="400" fill="url(#fbBg)"/>
+                <g fill="none" stroke="#2a3444" stroke-width="1.2">
+                  <circle cx="200" cy="186" r="150"/>
+                  <circle cx="200" cy="186" r="132"/>
+                  <circle cx="200" cy="186" r="114"/>
+                  <circle cx="200" cy="186" r="96"/>
+                </g>
+                <circle cx="200" cy="186" r="62" fill="url(#fbLabel)"/>
+                <circle cx="200" cy="186" r="7" fill="#0b0d10"/>
+                <text x="200" y="176" text-anchor="middle" font-family="Consolas, monospace" font-size="20" font-weight="700" letter-spacing="5" fill="#1a1208">ON AIR</text>
+                <text x="200" y="206" text-anchor="middle" font-family="Consolas, monospace" font-size="12" letter-spacing="3" fill="#3a2a12">NOW PLAYING</text>
+                <text x="200" y="372" text-anchor="middle" font-family="Consolas, monospace" font-size="22" font-weight="700" letter-spacing="10" fill="#38e8d6">DISCPLAY</text>
+              </svg>
+            </div>
+          </div>
+          <div class="bw-led"></div>
+          <div class="bw-sheen"></div>
+        </div>
+        <div class="bw-bezel"></div>
+      </div>
+
+      <!-- Lower billboard: track info + LED equalizer -->
+      <div class="bw-board bw-lower" id="bw-lower">
+        <div class="bw-readout">
+          <div class="bw-text">
+            <div class="bw-title js-title" id="bw-title">Waiting for music</div>
+            <div class="bw-sub" id="bw-sub">&nbsp;</div>
+          </div>
+          <div class="bw-side">
+            <div class="bw-badge" id="bw-badge">STANDBY</div>
+            <div class="bw-status js-status" id="bw-status">Idle</div>
+          </div>
+        </div>
+        <div class="bw-eq">
+          <canvas id="bw-viz"></canvas>
+        </div>
+        <div class="bw-led"></div>
+        <div class="bw-bezel"></div>
+      </div>
+    </div>
+  </div>
+
+  <script src="themes.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

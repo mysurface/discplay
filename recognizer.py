@@ -14,11 +14,13 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+from aiohttp_retry import ExponentialRetry
 from shazamio import Shazam
 
 CACHE_DIR = Path(__file__).resolve().parent / "cache"
 UA = "DiscPlay/0.1 (personal use)"
 RECOGNIZE_RATE = 16000
+SHAZAM_TIMEOUT_S = 15.0  # hard cap: shazamio retries up to 20 times and can otherwise hang for minutes
 
 
 def resample(pcm: np.ndarray, src_rate: int, dst_rate: int = RECOGNIZE_RATE) -> np.ndarray:
@@ -78,7 +80,7 @@ def _itunes_upgrade(artist: str, title: str) -> dict[str, Any] | None:
     """Look up the track on Apple's free iTunes Search API for 600x600 art."""
     q = urllib.parse.urlencode({"term": f"{artist} {title}", "entity": "song", "media": "music", "limit": 5})
     try:
-        body, _ = _http_get("https://itunes.apple.com/search?" + q, timeout=8)
+        body, _ = _http_get("https://itunes.apple.com/search?" + q, timeout=5)
         results = json.loads(body.decode("utf-8")).get("results") or []
     except Exception:
         return None
@@ -99,7 +101,55 @@ def _itunes_upgrade(artist: str, title: str) -> dict[str, Any] | None:
         "album": best.get("collectionName") or "",
         "year": (best.get("releaseDate") or "")[:4],
         "genre": best.get("primaryGenreName") or "",
+        "duration_s": _itunes_duration(best),
     }
+
+
+def _itunes_duration(item: dict[str, Any]) -> float | None:
+    try:
+        ms = float(item.get("trackTimeMillis") or 0)
+    except (TypeError, ValueError):
+        return None
+    return round(ms / 1000.0, 2) if ms > 0 else None
+
+
+def _shazam_apple_id(track: dict[str, Any]) -> str | None:
+    """Apple Music / iTunes track id that Shazam links to, if any."""
+    hub = track.get("hub") or {}
+    for action in hub.get("actions") or []:
+        if action.get("type") == "applemusicplay" and action.get("id"):
+            return str(action["id"])
+    adamid = track.get("hub", {}).get("options") or []
+    for opt in adamid:
+        for action in opt.get("actions") or []:
+            if action.get("type") == "applemusicplay" and action.get("id"):
+                return str(action["id"])
+    return None
+
+
+def _itunes_lookup(track_id: str) -> dict[str, Any] | None:
+    """Exact iTunes lookup by track id, so the duration is the matched recording."""
+    try:
+        q = urllib.parse.urlencode({"id": str(track_id)})
+        body, _ = _http_get("https://itunes.apple.com/lookup?" + q, timeout=5)
+        results = json.loads(body.decode("utf-8")).get("results") or []
+    except Exception:
+        return None
+    for r in results:
+        if r.get("trackTimeMillis"):
+            return r
+    return None
+
+
+def _match_offset(result: dict[str, Any] | None) -> float | None:
+    """Seconds into the song where the recognised clip starts (matches[0].offset)."""
+    matches = (result or {}).get("matches") or []
+    if not matches:
+        return None
+    try:
+        return round(float((matches[0] or {}).get("offset")), 2)
+    except (TypeError, ValueError):
+        return None
 
 
 def _cache_art(url: str) -> str:
@@ -126,12 +176,25 @@ def _cache_art(url: str) -> str:
 
 
 async def _recognize_async(wav_bytes: bytes) -> dict[str, Any]:
-    shazam = Shazam()
+    import aiohttp
+    from shazamio.client import HTTPClient
+
+    # short per-request timeout and few retries, so a stalled connection fails fast
+    client = HTTPClient(retry_options=ExponentialRetry(attempts=2, max_timeout=4, statuses={500, 502, 503, 504, 429}))
     try:
-        return await shazam.recognize(wav_bytes)
+        client_kwargs = {"http_client": client}
+        shazam = Shazam(**client_kwargs)
+    except TypeError:
+        shazam = Shazam()
+    try:
+        return await asyncio.wait_for(shazam.recognize(wav_bytes), timeout=SHAZAM_TIMEOUT_S)
     finally:
         try:
-            await shazam.close()
+            await asyncio.wait_for(shazam.close(), timeout=3.0)
+        except Exception:
+            pass
+        try:
+            await asyncio.wait_for(client.close(), timeout=3.0)
         except Exception:
             pass
 
@@ -147,17 +210,33 @@ def identify(pcm: np.ndarray, rate: int, seconds: float = 10.0) -> dict[str, Any
     wav = pcm_to_wav_bytes(resample(pcm, rate), RECOGNIZE_RATE)
     try:
         result = asyncio.run(_recognize_async(wav))
+    except asyncio.TimeoutError:
+        return {"ok": False, "matched": False, "error": f"Shazam timed out after {SHAZAM_TIMEOUT_S:.0f} s"}
     except Exception as exc:
         return {"ok": False, "matched": False, "error": f"Shazam request failed: {exc}"}
 
     track = (result or {}).get("track")
     if not track:
-        return {"ok": True, "matched": False}
+        return {"ok": True, "matched": False, "offset_s": None, "duration_s": None}
 
     info = _parse_track(track)
     info["art_source"] = "shazam" if info["artwork_url"] else ""
+    info["offset_s"] = _match_offset(result)
+    info["clip_len_s"] = round(len(pcm) / float(rate), 2)  # length of audio sent to Shazam
+    info["duration_s"] = None
+    info["duration_source"] = ""
 
     up = _itunes_upgrade(info["artist"], info["title"])
+    # Prefer the exact Apple track Shazam links to: a text search can land on a
+    # radio edit / remix with a different length.
+    apple_id = _shazam_apple_id(track)
+    exact = _itunes_lookup(apple_id) if apple_id else None
+    if exact and _itunes_duration(exact):
+        info["duration_s"] = _itunes_duration(exact)
+        info["duration_source"] = "itunes-lookup"
+    elif up and up.get("duration_s"):
+        info["duration_s"] = up["duration_s"]
+        info["duration_source"] = "itunes-search"
     if up:
         if up["artwork_url"]:
             info["artwork_url"] = up["artwork_url"]

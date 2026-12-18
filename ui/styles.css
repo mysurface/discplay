@@ -1,5 +1,9 @@
-/* DiscPlay placeholder theme - nostalgic warm hi-fi.
-   Restyle by changing the variables below. */
+/* DiscPlay styles.
+   Shared frameless chrome + one block per theme.
+   hifi  = original placeholder theme (warm hi-fi)
+   broadway = Broadway Real-Photo (Empty Street) billboard theme */
+
+/* ---------------- hifi variables (original) ---------------- */
 :root {
   --bg: #1b1410;
   --bg-panel: #241a14;
@@ -14,6 +18,7 @@
   --radius: 6px;
   --font-display: "Georgia", "Times New Roman", serif;
   --font-ui: "Segoe UI", system-ui, sans-serif;
+  --chrome-h: 36px;
 }
 
 * { box-sizing: border-box; }
@@ -28,25 +33,27 @@ html, body {
   user-select: none;
 }
 
-.app {
-  display: grid;
-  grid-template-rows: 36px 1fr 150px;
-  height: 100vh;
-  background:
-    radial-gradient(ellipse at 30% 20%, rgba(217, 140, 63, 0.10), transparent 60%),
-    linear-gradient(180deg, var(--bg-panel), var(--bg-deep));
-  border: 1px solid var(--line);
-}
+/* theme views: only the active theme's view is displayed */
+.theme-view { display: none; }
+html[data-theme="hifi"] .theme-view[data-view="hifi"] { display: grid; }
+html[data-theme="broadway"] .theme-view[data-view="broadway"] { display: flex; }
 
-/* title bar */
+/* ---------------- shared chrome / title bar ---------------- */
 .titlebar {
+  position: fixed;
+  top: 0; left: 0; right: 0;
+  height: var(--chrome-h);
+  z-index: 50;
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 10px;
   padding: 0 6px 0 14px;
   border-bottom: 1px solid var(--line);
+  background: linear-gradient(180deg, var(--bg-panel), var(--bg));
+  transition: opacity 0.22s ease, transform 0.22s ease;
 }
-.brand { display: flex; gap: 8px; align-items: center; height: 100%; flex: 1; }
+.brand { display: flex; gap: 8px; align-items: center; height: 100%; flex: 1; min-width: 80px; }
 .brand-mark { color: var(--accent); font-size: 16px; }
 .brand-name {
   font-family: var(--font-display);
@@ -55,6 +62,10 @@ html, body {
   font-size: 13px;
   color: var(--ink-dim);
 }
+.chrome-tools { display: flex; align-items: center; gap: 10px; }
+.ctrl-slot { display: flex; align-items: center; }
+.ctrl-slot:empty { display: none; }
+.theme-pick { display: flex; gap: 6px; align-items: center; font-size: 12px; color: var(--ink-dim); }
 .win-controls { display: flex; gap: 2px; }
 .win-btn {
   width: 36px; height: 28px;
@@ -64,8 +75,50 @@ html, body {
 }
 .win-btn:hover { background: rgba(241, 226, 200, 0.08); color: var(--ink); }
 .win-close:hover { background: var(--danger); color: #fff; }
+.top-hotzone { display: none; }
 
-/* stage */
+/* shared controls */
+.controls { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.btn {
+  font: inherit; font-size: 13px;
+  padding: 8px 16px;
+  border-radius: var(--radius);
+  border: 1px solid var(--accent-soft);
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+  letter-spacing: 0.04em;
+}
+.btn:hover { border-color: var(--accent); }
+.btn:disabled { opacity: 0.45; cursor: default; }
+.btn-primary { background: var(--accent); border-color: var(--accent); color: #1b1410; font-weight: 600; }
+.btn-primary.is-on { background: transparent; color: var(--accent); }
+.toggle { display: flex; gap: 6px; align-items: center; font-size: 12px; color: var(--ink-dim); cursor: pointer; }
+.toggle input { accent-color: var(--accent); }
+.select {
+  font: inherit; font-size: 12px;
+  max-width: 240px;
+  padding: 7px 8px;
+  background: var(--bg-deep);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.select option { background: #1a1a1a; color: #eee; }
+
+/* ================================================================
+   Theme: hifi (original placeholder layout, title bar on top)
+   ================================================================ */
+.app {
+  grid-template-rows: 1fr 150px;
+  height: 100vh;
+  padding-top: var(--chrome-h);
+  background:
+    radial-gradient(ellipse at 30% 20%, rgba(217, 140, 63, 0.10), transparent 60%),
+    linear-gradient(180deg, var(--bg-panel), var(--bg-deep));
+  border: 1px solid var(--line);
+}
+
 .stage {
   display: grid;
   grid-template-columns: calc(var(--cover-size) + 72px) 1fr;
@@ -95,6 +148,7 @@ html, body {
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
   color: var(--ink-dim); font-size: 12px; letter-spacing: 0.12em; text-transform: uppercase;
 }
+.cover-placeholder[hidden] { display: none; }
 .placeholder-disc {
   width: 120px; height: 120px; border-radius: 50%;
   background:
@@ -132,34 +186,313 @@ html, body {
   opacity: 0.85;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
+#slot-hifi .controls { margin-top: 24px; }
 
-.controls { display: flex; gap: 10px; align-items: center; margin-top: 24px; flex-wrap: wrap; }
-.btn {
-  font: inherit; font-size: 13px;
-  padding: 8px 16px;
-  border-radius: var(--radius);
-  border: 1px solid var(--accent-soft);
-  background: transparent;
-  color: var(--ink);
-  cursor: pointer;
-  letter-spacing: 0.04em;
-}
-.btn:hover { border-color: var(--accent); }
-.btn:disabled { opacity: 0.45; cursor: default; }
-.btn-primary { background: var(--accent); border-color: var(--accent); color: #1b1410; font-weight: 600; }
-.btn-primary.is-on { background: transparent; color: var(--accent); }
-.toggle { display: flex; gap: 6px; align-items: center; font-size: 12px; color: var(--ink-dim); cursor: pointer; }
-.toggle input { accent-color: var(--accent); }
-.select {
-  font: inherit; font-size: 12px;
-  max-width: 240px;
-  padding: 7px 8px;
-  background: var(--bg-deep);
-  color: var(--ink);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-}
-
-/* visualizer */
 .viz { border-top: 1px solid var(--line); padding: 8px 18px 12px; min-height: 0; }
 #viz { width: 100%; height: 100%; display: block; }
+
+/* ================================================================
+   Theme: broadway - Real-Photo (Empty Street)
+   ================================================================ */
+html[data-theme="broadway"],
+html[data-theme="broadway"] body { background: #0B0D10; }
+
+.bw-viewport {
+  position: fixed;
+  inset: 0;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background: #0B0D10;
+}
+
+/* Locked 16:9 stage, "contain": on 16:9 it fills exactly; on other ratios the
+   whole photo (and both billboards) stays visible with #0B0D10 bars. */
+.bw-stage {
+  position: relative;
+  flex: none;
+  width: min(100vw, 177.7778vh);
+  height: min(100vh, 56.25vw);
+  aspect-ratio: 16 / 9;
+  container-type: size;
+  overflow: hidden;
+  background: #0B0D10;
+}
+.bw-plate {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+  display: block;
+  pointer-events: none;
+}
+
+/* billboards: % of the 16:9 stage (Chanelle Moon's measured coordinates) */
+.bw-board {
+  position: absolute;
+  overflow: hidden;
+}
+.bw-upper {
+  left: 48.28%;
+  top: 6.25%;
+  width: 30.31%;
+  height: 47.64%;
+  background: #080A0D;
+}
+.bw-lower {
+  left: 46.80%;
+  top: 59.86%;
+  width: 32.97%;
+  height: 29.17%;
+  background: #0E1014;
+  container-type: size;
+}
+
+/* ambient colour bleed behind the square cover, kept inside the upper frame */
+.bw-bleed {
+  position: absolute;
+  inset: -10%;
+  background-position: center;
+  background-size: cover;
+  filter: blur(3.2cqw) saturate(1.35) brightness(0.55);
+  opacity: 0;
+  transition: opacity 0.8s ease;
+}
+.bw-upper.has-art .bw-bleed { opacity: 0.85; }
+.bw-bleed-glow {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 50% 50%, var(--bw-glow, rgba(56, 232, 214, 0.25)), transparent 70%);
+  pointer-events: none;
+}
+
+/* centered 1:1 square: height 100% of the upper screen -> width 26.80% of stage */
+.bw-square {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  height: 100%;
+  aspect-ratio: 1 / 1;
+  overflow: hidden;
+  background: #05070a;
+  box-shadow: 0 0 2.2cqw rgba(0, 0, 0, 0.9);
+}
+.bw-cover {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  filter: saturate(1.08) contrast(1.04) brightness(1.03);
+}
+.bw-cover[hidden] { display: none; }
+
+/* LED pixel-dot matrix */
+.bw-led {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 3;
+  background-image: radial-gradient(rgba(0, 0, 0, 0.38) 1px, transparent 1.3px);
+  background-size: 4px 4px;
+}
+.bw-lower .bw-led {
+  background-image: radial-gradient(rgba(0, 0, 0, 0.32) 0.8px, transparent 1.1px);
+  background-size: 3px 3px;
+}
+
+/* faint top-left glass sheen */
+.bw-sheen {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 4;
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.10) 0%, rgba(255, 255, 255, 0.03) 28%, transparent 48%);
+}
+
+/* inner bezel shadow */
+.bw-bezel {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 5;
+  box-shadow: inset 0 0 18px rgba(0, 0, 0, 0.75), inset 0 0 2px rgba(0, 0, 0, 0.9);
+}
+
+/* standby: dim LED */
+.bw-standby {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1.4cqh;
+  font-family: "Consolas", "Lucida Console", monospace;
+  color: rgba(56, 232, 214, 0.42);
+  text-shadow: 0 0 1.2cqh rgba(56, 232, 214, 0.35);
+  background:
+    radial-gradient(circle at 50% 50%, rgba(56, 232, 214, 0.06), transparent 65%),
+    #06080b;
+}
+.bw-standby[hidden] { display: none; }
+.bw-standby-name {
+  font-size: 4.2cqh;
+  letter-spacing: 0.42em;
+  padding-left: 0.42em;
+  font-weight: 700;
+}
+.bw-standby-rule {
+  width: 22%;
+  height: 1px;
+  background: rgba(255, 179, 71, 0.35);
+}
+.bw-standby-sub {
+  font-size: 1.9cqh;
+  letter-spacing: 0.3em;
+  padding-left: 0.3em;
+  color: rgba(255, 179, 71, 0.45);
+  text-shadow: 0 0 1cqh rgba(255, 179, 71, 0.3);
+}
+
+/* lower billboard readout */
+.bw-readout {
+  position: absolute;
+  left: 0; right: 0; top: 0;
+  height: 40%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 3cqw;
+  padding: 2.2cqh 2.2cqw 0.6cqh 2.4cqw;
+  z-index: 2;
+}
+.bw-text { min-width: 0; flex: 1; }
+.bw-title {
+  font-family: "Segoe UI", system-ui, sans-serif;
+  font-weight: 700;
+  font-size: 11.5cqh;
+  line-height: 1.15;
+  color: #F8FAFC;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-shadow: 0 0 0.8cqh rgba(248, 250, 252, 0.25);
+}
+.bw-sub {
+  margin-top: 0.8cqh;
+  font-family: "Segoe UI", system-ui, sans-serif;
+  font-size: 8cqh;
+  line-height: 1.2;
+  color: #94A3B8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.bw-side {
+  flex: none;
+  max-width: 42%;
+  text-align: right;
+  font-family: "Consolas", "Lucida Console", monospace;
+}
+.bw-badge {
+  font-size: 6.6cqh;
+  letter-spacing: 0.14em;
+  color: #FFB347;
+  white-space: nowrap;
+  text-shadow: 0 0 0.8cqh rgba(255, 179, 71, 0.55);
+}
+.bw-badge.is-busy { animation: bw-blink 1.1s steps(2, end) infinite; }
+@keyframes bw-blink { 50% { opacity: 0.45; } }
+.bw-status {
+  margin-top: 0.8cqh;
+  font-size: 5.2cqh;
+  letter-spacing: 0.08em;
+  color: rgba(148, 163, 184, 0.75);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+}
+
+.bw-eq {
+  position: absolute;
+  left: 2.2cqw;
+  right: 2.2cqw;
+  top: 42%;
+  bottom: 6%;
+  z-index: 2;
+}
+#bw-viz { width: 100%; height: 100%; display: block; }
+
+/* Broadway chrome: glassy overlay, hidden until hover near the top */
+html[data-theme="broadway"] .titlebar {
+  --ink: #f1f5f9;
+  --ink-dim: #cbd5e1;
+  --accent: #38E8D6;
+  --line: rgba(255, 255, 255, 0.10);
+  background: linear-gradient(180deg, rgba(11, 13, 16, 0.92), rgba(11, 13, 16, 0.78));
+  backdrop-filter: blur(8px);
+  opacity: 0;
+  transform: translateY(-6px);
+  pointer-events: none;
+}
+html[data-theme="broadway"] .titlebar.is-visible,
+html[data-theme="broadway"] .titlebar:focus-within {
+  opacity: 1;
+  transform: translateY(0);
+  pointer-events: auto;
+}
+html[data-theme="broadway"] .top-hotzone {
+  display: block;
+  position: fixed;
+  top: 0; left: 0; right: 0;
+  height: 14px;
+  z-index: 49;
+}
+html[data-theme="broadway"] .win-btn:hover { background: rgba(255, 255, 255, 0.10); color: #fff; }
+html[data-theme="broadway"] .win-close:hover { background: #b5482f; }
+html[data-theme="broadway"] #slot-chrome .controls { flex-wrap: nowrap; gap: 8px; }
+html[data-theme="broadway"] #slot-chrome .btn { padding: 4px 12px; font-size: 12px; border-radius: 4px; }
+html[data-theme="broadway"] #slot-chrome .btn-primary { color: #0B0D10; }
+html[data-theme="broadway"] #slot-chrome .btn-primary.is-on { color: var(--accent); }
+html[data-theme="broadway"] #slot-chrome .select,
+html[data-theme="broadway"] .theme-pick .select {
+  padding: 3px 6px;
+  font-size: 12px;
+  background: rgba(8, 10, 13, 0.9);
+  color: #e2e8f0;
+  border-color: rgba(255, 255, 255, 0.14);
+  border-radius: 4px;
+}
+html[data-theme="broadway"] #slot-chrome #device { max-width: 220px; }
+html[data-theme="broadway"] .toggle input { accent-color: #38E8D6; }
+
+/* ---------------- no-match fallback artwork ---------------- */
+.fallback-art { position: absolute; inset: 0; background: var(--bg-deep); }
+.fallback-art[hidden] { display: none; }
+.fallback-img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.fallback-img[hidden] { display: none; }
+.fallback-builtin {
+  position: absolute; inset: 0;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
+  color: var(--ink-dim); font-size: 12px; letter-spacing: 0.12em; text-transform: uppercase;
+}
+.fallback-builtin[hidden] { display: none; }
+.fallback-onair { color: var(--accent); letter-spacing: 0.3em; font-weight: 600; }
+
+.bw-fallback { position: absolute; inset: 0; background: #05070a; }
+.bw-fallback[hidden] { display: none; }
+.bw-fallback-builtin { position: absolute; inset: 0; }
+.bw-fallback-builtin[hidden] { display: none; }
+.bw-fallback-builtin svg { width: 100%; height: 100%; display: block; }
+
+/* ---------------- desktop background mode (docked behind desktop icons) ----------------
+   Controls live in the tray icon, so hide the hover title bar, its hot zone and
+   the playback controls while DiscPlay is docked. */
+html[data-mode="desktop"] .titlebar,
+html[data-mode="desktop"] .top-hotzone,
+html[data-mode="desktop"] .controls {
+  display: none !important;
+}
