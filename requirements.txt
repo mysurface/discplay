@@ -1,0 +1,4 @@
+pywebview>=6.2
+shazamio>=0.9
+sounddevice>=0.5
+numpy>=2

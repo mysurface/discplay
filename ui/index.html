@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>DiscPlay</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app">
+    <header class="titlebar pywebview-drag-region">
+      <div class="brand pywebview-drag-region">
+        <span class="brand-mark">&#9673;</span>
+        <span class="brand-name">DiscPlay</span>
+      </div>
+      <div class="win-controls">
+        <button id="btn-min" class="win-btn" title="Minimize" aria-label="Minimize">&#8211;</button>
+        <button id="btn-full" class="win-btn" title="Fullscreen" aria-label="Fullscreen">&#9633;</button>
+        <button id="btn-close" class="win-btn win-close" title="Close" aria-label="Close">&#10005;</button>
+      </div>
+    </header>
+
+    <main class="stage">
+      <section class="cover-col">
+        <div class="cover-frame" id="cover-frame">
+          <img id="cover" alt="" hidden />
+          <div class="cover-placeholder" id="cover-placeholder">
+            <div class="placeholder-disc"></div>
+            <span>No record yet</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="info-col">
+        <p class="eyebrow" id="status">Idle</p>
+        <h1 id="title" class="title">Waiting for music</h1>
+        <p id="artist" class="artist">&nbsp;</p>
+        <p id="meta" class="meta">&nbsp;</p>
+
+        <div class="controls">
+          <button id="btn-listen" class="btn btn-primary">Listen</button>
+          <button id="btn-identify" class="btn">Identify Now</button>
+          <label class="toggle"><input type="checkbox" id="chk-auto" checked /> Auto</label>
+          <select id="device" class="select" title="Input device"></select>
+        </div>
+      </section>
+    </main>
+
+    <footer class="viz">
+      <canvas id="viz"></canvas>
+    </footer>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>
