@@ -14,8 +14,8 @@ html[data-theme="broadway"] body { background: #0B0D10; }
   background: #0B0D10;
 }
 
-/* Locked 16:9 stage, "contain": on 16:9 it fills exactly; on other ratios the
-   whole photo (and both billboards) stays visible with #0B0D10 bars. */
+/* Locked 16:9 stage, "contain" in the viewport. On a 16:9 wall it fills the
+   screen. life.mp4 is 1280x720, the same shape, so the stage shows every pixel. */
 .bw-stage {
   position: relative;
   flex: none;
@@ -26,6 +26,9 @@ html[data-theme="broadway"] body { background: #0B0D10; }
   overflow: hidden;
   background: #0B0D10;
 }
+/* Boards are the lit glass of life2, measured on the 1280x720 frame.
+   Upper is the square at x=641 y=43, 357px. Lower is x=597 y=444, 439x196.
+   The clip is muted: its own soundtrack must not play over the desk. */
 .bw-plate {
   position: absolute;
   inset: 0;
@@ -35,24 +38,25 @@ html[data-theme="broadway"] body { background: #0B0D10; }
   display: block;
   pointer-events: none;
 }
+.bw-clip + .bw-clip { opacity: 0; }
 
-/* billboards: % of the 16:9 stage (Chanelle Moon's measured coordinates) */
+/* billboards: % of the 1280x720 frame, which is the whole stage */
 .bw-board {
   position: absolute;
   overflow: hidden;
 }
 .bw-upper {
-  left: 48.28%;
-  top: 6.25%;
-  width: 30.31%;
-  height: 47.64%;
+  left: 50.0781%;
+  top: 5.9722%;
+  width: 27.8906%;
+  height: 49.5833%;
   background: #080A0D;
 }
 .bw-lower {
-  left: 46.80%;
-  top: 59.86%;
-  width: 32.97%;
-  height: 29.17%;
+  left: 46.6406%;
+  top: 61.6667%;
+  width: 34.2969%;
+  height: 27.2222%;
   background: #0E1014;
   container-type: size;
 }

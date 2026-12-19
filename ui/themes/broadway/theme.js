@@ -13,7 +13,8 @@
   const MARKUP = [
     '<div class="bw-viewport">',
     '  <div class="bw-stage">',
-    '    <img class="bw-plate" src="themes/broadway/broadway_empty_street.jpg" alt="" draggable="false" />',
+    '    <video class="bw-plate bw-clip" src="themes/broadway/life.mp4" poster="themes/broadway/life-poster.jpg" autoplay muted playsinline preload="auto"></video>',
+    '    <video class="bw-plate bw-clip" src="themes/broadway/life.mp4" poster="themes/broadway/life-poster.jpg" muted playsinline preload="auto"></video>',
     '    <div class="bw-board bw-upper">',
     '      <div class="bw-bleed"></div>',
     '      <div class="bw-square">',
@@ -85,12 +86,118 @@
   let fallbackShown = false;
   let fallbackMissing = false;
   let ledPalette = [];
+  let plate = null;
   const shownBands = new Array(BANDS).fill(0);
   const peaks = new Array(BANDS).fill(0);
 
   function q(sel) { return root ? root.querySelector(sel) : null; }
   function qa(sel) { return root ? Array.from(root.querySelectorAll(sel)) : []; }
   function setText(sel, text) { for (const el of qa(sel)) el.textContent = text; }
+
+  // life2.mp4 already loops. Play every frame of the stream copy. Two elements
+  // are only there so the clip never reaches `ended`, which paints black.
+  // The hidden copy waits on frame 0. It is shown on the final frame, which
+  // is the loop point, and not a moment sooner.
+  const LAST = 1 / 24;
+
+  function bindPlate() {
+    const clips = qa(".bw-clip");
+    plate = { clips: clips, front: 0, arming: false, ready: false, sawSeek: false, armTicks: 0, armWait: 0 };
+    for (const clip of clips) {
+      clip.muted = true;
+      clip.defaultMuted = true;
+      clip.volume = 0;
+      clip.playsInline = true;
+      clip.loop = false;
+    }
+    const first = clips[0];
+    if (!first) return;
+    const start = () => { first.play().catch(function () {}); };
+    if (first.readyState >= 2) start();
+    else first.addEventListener("canplay", start);
+  }
+
+  function markSeek() {
+    if (!plate) return;
+    plate.sawSeek = true;
+    plate.armTicks = 0;
+  }
+
+  function armBack() {
+    if (!plate || plate.arming || plate.ready || plate.sawSeek) return;
+    const back = plate.clips[1 - plate.front];
+    if (!back) return;
+    plate.arming = true;
+    plate.armWait = 0;
+    back.style.opacity = "0";
+    back.pause();
+    const seek = () => {
+      if (back.readyState >= 2 && back.currentTime < 0.04) {
+        plate.arming = false;
+        markSeek();
+        return;
+      }
+      const onSeeked = () => {
+        back.removeEventListener("seeked", onSeeked);
+        plate.arming = false;
+        markSeek();
+      };
+      back.addEventListener("seeked", onSeeked);
+      try {
+        back.currentTime = 0;
+      } catch (e) {
+        back.removeEventListener("seeked", onSeeked);
+        plate.arming = false;
+      }
+    };
+    if (back.readyState >= 1) seek();
+    else back.addEventListener("loadeddata", function onLoad() {
+      back.removeEventListener("loadeddata", onLoad);
+      seek();
+    });
+  }
+
+  function swapPlate() {
+    const front = plate.clips[plate.front];
+    const back = plate.clips[1 - plate.front];
+    back.style.opacity = "1";
+    front.style.opacity = "0";
+    back.play().catch(function () {});
+    front.pause();
+    plate.front = 1 - plate.front;
+    plate.ready = false;
+    plate.arming = false;
+    plate.sawSeek = false;
+    plate.armTicks = 0;
+    plate.armWait = 0;
+  }
+
+  function stepPlate() {
+    if (!plate) return;
+    const front = plate.clips[plate.front];
+    const back = plate.clips[1 - plate.front];
+    if (!front || !back || !front.duration || !isFinite(front.duration)) return;
+    const remain = front.duration - front.currentTime;
+    if (front.currentTime > 0.4 && remain < 1.5) armBack();
+    if (plate.arming) {
+      plate.armWait += 1;
+      if (plate.armWait > 45) {
+        plate.arming = false;
+        plate.armWait = 0;
+      }
+    }
+    if (plate.sawSeek && !plate.ready) {
+      plate.armTicks += 1;
+      if (plate.armTicks >= 3) plate.ready = true;
+    }
+    const onLast = remain <= LAST || front.ended;
+    if (!onLast) return;
+    if (!plate.ready) {
+      if (!front.ended && !front.paused) front.pause();
+      return;
+    }
+    swapPlate();
+  }
 
   function mount(stage, snapshot) {
     live = snapshot;
@@ -100,6 +207,7 @@
     fallbackMissing = false;
     stage.innerHTML = MARKUP;
     root = stage;
+    bindPlate();
     canvas = q("#bw-viz");
     const img = q(".bw-fallback-photo");
     const builtin = q(".bw-fallback-builtin");
@@ -127,7 +235,9 @@
     alive = false;
     if (raf) cancelAnimationFrame(raf);
     raf = 0;
+    for (const clip of qa(".bw-clip")) clip.pause();
     canvas = null;
+    plate = null;
     root = null;
     live = null;
     shownTrackKey = null;
@@ -366,10 +476,11 @@
     ctx.globalAlpha = 1;
   }
 
-  function frame() {
+  function frame(now) {
     if (!alive) return;
     stepSmoothing();
     draw();
+    stepPlate();
     if (!alive) return;
     raf = requestAnimationFrame(frame);
   }
