@@ -7,7 +7,7 @@ from typing import Any
 import numpy as np
 import sounddevice as sd
 
-BUFFER_SECONDS = 10.0
+BUFFER_SECONDS = 20.0  # Shazam uses the last 6–10 s; a miss can send the last 15 s to AudioTag
 BANDS = 32
 WAVE_POINTS = 128
 FFT_SIZE = 4096

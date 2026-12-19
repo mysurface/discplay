@@ -1,4 +1,5 @@
 .venv/
+.dev.var
 cache/
 __pycache__/
 dist/

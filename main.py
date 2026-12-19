@@ -27,7 +27,7 @@ desktop_host.make_process_dpi_aware()  # before pywebview creates the window
 import webview  # noqa: E402
 
 from audio import AudioEngine  # noqa: E402
-from recognizer import identify  # noqa: E402
+from recognizer import AUDIOTAG_TAKE_S, identify  # noqa: E402
 
 BASE_DIR = Path(__file__).resolve().parent
 UI_FILE = BASE_DIR / "ui" / "index.html"
@@ -209,10 +209,30 @@ class Api:
         return round(min(10.0, max(6.0, active_elapsed)), 2)
         return {"ok": True, "started": True}
 
+    def _audiotag_window(self) -> float:
+        """Seconds of the current song AudioTag may hear. Limited to audio since this
+        track started, so a miss at the top of a song is not matched as the previous one."""
+        with self._lock:
+            active_since = self._active_since
+        if active_since is None:
+            return AUDIOTAG_TAKE_S
+        return min(AUDIOTAG_TAKE_S, max(0.0, time.monotonic() - active_since))
+
+    def _seconds_until_audiotag(self) -> float:
+        """How long until this song has the 15 s AudioTag needs. Zero once it does.
+
+        Caller holds ``_lock``. The lock is not re-entrant.
+        """
+        active_since = self._active_since
+        if active_since is None:
+            return AUDIOTAG_TAKE_S
+        return max(0.0, AUDIOTAG_TAKE_S - (time.monotonic() - active_since))
+
     def _identify_worker(self, kind: str = "manual", token: int | None = None, seconds: float = 10.0) -> None:
         started = time.monotonic()
         try:
-            pcm, rate = self.audio.latest(seconds)
+            window = max(seconds, self._audiotag_window())
+            pcm, rate = self.audio.latest(window)
             if seconds < 10.0:
                 log(f"identify clip kind={kind} trimmed to {seconds:.1f}s (audio since track start)")
             result = identify(pcm, rate, seconds=seconds)
@@ -291,6 +311,8 @@ class Api:
                         log(f"track changed: {_track_label(prev)} -> {_track_label(result)}")
                     log(
                         f"identify result kind={kind} matched {_track_label(result)} "
+                        f"via={result.get('match_source') or 'shazam'} "
+                        f"names={result.get('name_source')} "
                         f"offset_s={result.get('offset_s')} duration_s={result.get('duration_s')} "
                         f"({result.get('duration_source')}) clip_len_s={result.get('clip_len_s')} {sched}"
                     )
@@ -307,19 +329,40 @@ class Api:
                 self._no_match = True
                 self._status = "No match"
                 self._same_retries = 0
-                if self._auto_state == "PLAYING" and self._no_match_retries < len(NO_MATCH_RETRY_DELAYS):
+                # A 6 s first shot is too short for AudioTag. Wait until 15 s of this song
+                # is in the buffer, and do not spend a retry on that wait.
+                if str(result.get("audiotag") or "").startswith("under ") and self._auto_state == "PLAYING":
+                    delay = max(1.0, self._seconds_until_audiotag())
+                    self._next_check_at = finished + delay
+                    log(
+                        f"identify result kind={kind} no match; fallback art; "
+                        f"audiotag=wait {delay:.0f}s until {AUDIOTAG_TAKE_S:.0f}s is recorded"
+                    )
+                elif self._auto_state == "PLAYING" and self._no_match_retries < len(NO_MATCH_RETRY_DELAYS):
                     delay = NO_MATCH_RETRY_DELAYS[self._no_match_retries]
                     self._no_match_retries += 1
                     self._next_check_at = finished + delay
                     log(
                         f"identify result kind={kind} no match; fallback art; "
+                        f"audiotag={result.get('audiotag') or '-'}; "
                         f"retry {self._no_match_retries}/{len(NO_MATCH_RETRY_DELAYS)} in {delay:.0f}s"
                     )
                 else:
                     self._next_check_at = None
-                    log(f"identify result kind={kind} no match; retries exhausted, waiting for next track gap")
+                    log(
+                        f"identify result kind={kind} no match; audiotag={result.get('audiotag') or '-'}; "
+                        "retries exhausted, waiting for next track gap"
+                    )
             else:
                 self._status = result.get("error") or "Identify failed"
+                if str(result.get("audiotag") or "").startswith("under ") and self._auto_state == "PLAYING":
+                    delay = max(1.0, self._seconds_until_audiotag())
+                    self._next_check_at = finished + delay
+                    log(
+                        f"identify result kind={kind} error: {result.get('error')} "
+                        f"audiotag=wait {delay:.0f}s until {AUDIOTAG_TAKE_S:.0f}s is recorded"
+                    )
+                    return
                 # A failed request (timeout, rate limit, network) is not "no match": retry a
                 # limited number of times while music keeps playing, otherwise the track
                 # would stay unidentified until the next gap.
@@ -334,7 +377,10 @@ class Api:
                     retry = f"retry {self._error_retries}/{MAX_ERROR_RETRIES} in {ERROR_RETRY_S:.0f}s"
                 else:
                     retry = "retries exhausted"
-                log(f"identify result kind={kind} error: {result.get('error')} ({retry})")
+                log(
+                    f"identify result kind={kind} error: {result.get('error')} "
+                    f"audiotag={result.get('audiotag') or '-'} ({retry})"
+                )
 
     def _update_floor(self, now: float, level: float) -> None:
         """Room/noise floor = quietest level in the last FLOOR_WINDOW_S seconds, so it follows
