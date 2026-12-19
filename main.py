@@ -55,6 +55,7 @@ FLOOR_WINDOW_S = 45.0  # room floor = quietest level seen in this sliding window
 IDENTIFY_WATCHDOG_S = 30.0  # an identify that has not finished by then is abandoned
 ERROR_RETRY_S = 12.0  # after a failed (not "no match") identify, try again once music continues
 MAX_ERROR_RETRIES = 2
+NO_MATCH_RETRY_DELAYS = (15.0, 25.0, 35.0)  # bounded retries after a no match while the track keeps playing
 
 # Default window is 16:9 so the Broadway theme plate (1280x720) opens pixel-perfect.
 WINDOW_WIDTH = 1280
@@ -123,6 +124,8 @@ class Api:
         self._error_retries = 0
         self._error_retry_at: float | None = None
         self._error_retry_kind = "new_track"
+        self._no_match_retries = 0
+        self._identify_seconds = 10.0  # clip length for the identify currently running
         self._stop_evt = threading.Event()
         self._auto_thread = threading.Thread(target=self._auto_loop, daemon=True)
         self._auto_thread.start()
@@ -163,6 +166,7 @@ class Api:
         self._next_check_at = None
         self._same_retries = 0
         self._no_match = False
+        self._no_match_retries = 0
 
     def stop_listening(self) -> dict[str, Any]:
         res = self.audio.stop()
@@ -187,14 +191,31 @@ class Api:
             token = self._identify_token
             self._status = "Identifying..."
         log(f"identify start kind={kind} state={self._auto_state}")
-        threading.Thread(target=self._identify_worker, args=(kind, token), daemon=True).start()
+        threading.Thread(
+            target=self._identify_worker, args=(kind, token, self._clip_seconds_for(kind)), daemon=True
+        ).start()
+
+    def _clip_seconds_for(self, kind: str) -> float:
+        """Clip length sent to Shazam. The first shot of a new track happens ~6 s after the music
+        started, so a 10 s clip would include ~4 s of pre-track silence/gap; trim it to the audio
+        since the track started (at least 6 s). Retries and manual identifies use the full 10 s."""
+        if kind != "new_track":
+            return 10.0
+        with self._lock:
+            active_since = self._active_since
+        if active_since is None:
+            return 10.0
+        active_elapsed = time.monotonic() - active_since
+        return round(min(10.0, max(6.0, active_elapsed)), 2)
         return {"ok": True, "started": True}
 
-    def _identify_worker(self, kind: str = "manual", token: int | None = None) -> None:
+    def _identify_worker(self, kind: str = "manual", token: int | None = None, seconds: float = 10.0) -> None:
         started = time.monotonic()
         try:
-            pcm, rate = self.audio.latest(10.0)
-            result = identify(pcm, rate, seconds=10.0)
+            pcm, rate = self.audio.latest(seconds)
+            if seconds < 10.0:
+                log(f"identify clip kind={kind} trimmed to {seconds:.1f}s (audio since track start)")
+            result = identify(pcm, rate, seconds=seconds)
         except Exception as exc:
             result = {"ok": False, "matched": False, "error": f"Identify error: {exc}"}
         finished = time.monotonic()
@@ -250,6 +271,7 @@ class Api:
                 self._status = "Matched"
                 self._error_retries = 0
                 self._error_retry_at = None
+                self._no_match_retries = 0
                 if kind == "end_check" and same:
                     self._same_retries += 1
                     if self._same_retries <= MAX_SAME_TRACK_RETRIES:
@@ -278,14 +300,24 @@ class Api:
                     self._playing_rms = None
                     self._quiet_since = None
             elif result.get("ok"):
-                # No match: clear the old track, show the fallback art, and do not retry
-                # automatically; wait for the next track gap or a manual Identify Now.
+                # No match: clear the old track and show the fallback art. If the music keeps
+                # playing (e.g. the first shot landed in a quiet intro), retry a bounded number
+                # of times; otherwise wait for the next track gap or a manual Identify Now.
                 self._track = None
                 self._no_match = True
                 self._status = "No match"
-                self._next_check_at = None
                 self._same_retries = 0
-                log(f"identify result kind={kind} no match; fallback art, no timed retry")
+                if self._auto_state == "PLAYING" and self._no_match_retries < len(NO_MATCH_RETRY_DELAYS):
+                    delay = NO_MATCH_RETRY_DELAYS[self._no_match_retries]
+                    self._no_match_retries += 1
+                    self._next_check_at = finished + delay
+                    log(
+                        f"identify result kind={kind} no match; fallback art; "
+                        f"retry {self._no_match_retries}/{len(NO_MATCH_RETRY_DELAYS)} in {delay:.0f}s"
+                    )
+                else:
+                    self._next_check_at = None
+                    log(f"identify result kind={kind} no match; retries exhausted, waiting for next track gap")
             else:
                 self._status = result.get("error") or "Identify failed"
                 # A failed request (timeout, rate limit, network) is not "no match": retry a
@@ -367,6 +399,7 @@ class Api:
                     self._quiet_since = None
                     self._playing_rms = max(level, QUIET_RMS)
                     self._boundary_suppress_until = now + BOUNDARY_SUPPRESS_S
+                    self._no_match_retries = 0  # new track: fresh set of no-match retries
                     if not self._identifying:
                         fire = "new_track"
                     msgs.append(
@@ -389,10 +422,11 @@ class Api:
                         self._quiet_since = None
                         self._active_since = None
                         self._no_match = False
-                        self._next_check_at = None
+                        self._next_check_at = None  # also cancels pending no-match retries
                         self._same_retries = 0
                         self._error_retries = 0
                         self._error_retry_at = None
+                        self._no_match_retries = 0
                         msgs.append(
                             f"auto state PLAYING -> SILENT (track gap) level={level:.4f} drop_thr={drop_thr:.4f} "
                             f"playing_rms={(self._playing_rms or 0):.4f}"
@@ -402,7 +436,9 @@ class Api:
                     self._auto_state == "PLAYING"
                     and self._next_check_at is not None
                     and now >= self._next_check_at
-                    and now >= self._boundary_suppress_until
+                    # the post-boundary suppression only guards the end-of-track timer of a known
+                    # track; no-match retries (track is None) must not be delayed by it
+                    and (self._track is None or now >= self._boundary_suppress_until)
                 ):
                     if self._identifying:
                         pass
@@ -553,9 +589,14 @@ def promote_tray_icon() -> None:
                             tip = str(winreg.QueryValueEx(k, "InitialTooltip")[0])
                         except OSError:
                             tip = ""
-                        if path.lower().endswith("pythonw.exe") and tip.startswith("DiscPlay"):
+                        exe = path.lower().rsplit("\\", 1)[-1]
+                        # venv pythonw relaunches the base python.exe, so the tray icon's
+                        # path is python.exe. Matching only pythonw left the icon in the
+                        # hidden overflow, under the chevron.
+                        if exe in ("python.exe", "pythonw.exe") and tip.startswith("DiscPlay"):
                             winreg.SetValueEx(k, "IsPromoted", 0, winreg.REG_DWORD, 1)
                             changed += 1
+                            log(f"tray icon promote: {exe} tip={tip!r}")
                 except OSError:
                     continue
         log(f"tray icon promote: {changed} entry(ies) set to show on the taskbar")
@@ -566,6 +607,10 @@ def promote_tray_icon() -> None:
 # ---------------------------------------------------------------- system tray
 class Tray:
     """WinForms NotifyIcon living on pywebview's WinForms UI thread (same message loop)."""
+
+    # pywebview walks every public attribute of the JS API. Tray holds WinForms objects;
+    # walking them from a background thread breaks WebView2.
+    _serializable = False
 
     def __init__(self, api: Api, app: "App") -> None:
         import clr  # pythonnet, already loaded by pywebview
@@ -588,9 +633,15 @@ class Tray:
         self.notify.MouseUp += self._on_mouse_up
         self.menu.Opened += self._on_menu_opened
         self._menu_owner = self._make_menu_owner()
+        promote_tray_icon()
+        self.notify.Visible = True
+        # The taskbar reads IsPromoted when the icon is added. A new tooltip or a
+        # switch from pythonw.exe to python.exe creates an unpromoted icon in the
+        # overflow. Set the flag, then add the icon again so it sits on the tray.
+        promote_tray_icon()
+        self.notify.Visible = False
         self.notify.Visible = True
         log(f"tray icon created on thread {threading.current_thread().name}, visible={self.notify.Visible}")
-        promote_tray_icon()
         self._rebuild()
 
     def _make_icon(self):
@@ -729,31 +780,75 @@ class Tray:
         entries.append(("Exit DiscPlay", self.app.shutdown, None, True, None))
         return entries
 
+    def _notify_hwnd(self) -> int:
+        """HWND of the NotifyIcon message window.
+
+        That window received the tray click, so it is allowed to become the foreground
+        window. The docked DiscPlay form is WS_EX_NOACTIVATE, and TrackPopupMenu draws
+        nothing when its owner cannot become foreground.
+        """
+        try:
+            from System.Reflection import BindingFlags
+
+            flags = getattr(BindingFlags, "NonPublic") | getattr(BindingFlags, "Instance")
+            kind = self.notify.GetType()
+            field = kind.GetField("window", flags)
+            if field is None:
+                for candidate in kind.GetFields(flags):
+                    if "NativeWindow" in str(candidate.FieldType):
+                        field = candidate
+                        break
+            native = field.GetValue(self.notify) if field is not None else None
+            if native is not None:
+                hwnd = int(native.Handle.ToInt64())
+                if hwnd:
+                    return hwnd
+        except Exception:
+            log("tray notify hwnd failed: " + traceback.format_exc())
+        owner = self._menu_owner
+        if owner is not None:
+            try:
+                return int(owner.Handle.ToInt64())
+            except Exception:
+                pass
+        return int(self.api.hwnd or 0)
+
     def _show_native_menu(self) -> None:
         """Show the tray menu with the Win32 TrackPopupMenu API.
 
         The WinForms ContextMenuStrip reported Visible=True but its popup window never became
         visible in desktop-docked mode, so the menu is built and tracked natively instead.
+        Call this only after the tray click's mouse message has been dispatched. Running it
+        inside MouseUp makes that click close the menu immediately (cmd=0, nothing drawn).
         """
         import ctypes
         from ctypes import wintypes
 
-        user32 = ctypes.windll.user32
+        user32 = desktop_host.user32
         user32.CreatePopupMenu.restype = wintypes.HMENU
         user32.CreatePopupMenu.argtypes = []
         user32.AppendMenuW.argtypes = [wintypes.HMENU, wintypes.UINT, ctypes.c_size_t, wintypes.LPCWSTR]
-        user32.TrackPopupMenu.restype = wintypes.BOOL
+        user32.AppendMenuW.restype = wintypes.BOOL
+        user32.TrackPopupMenu.restype = ctypes.c_int
         user32.TrackPopupMenu.argtypes = [
             wintypes.HMENU, wintypes.UINT, ctypes.c_int, ctypes.c_int, ctypes.c_int, wintypes.HWND, ctypes.c_void_p,
         ]
         user32.DestroyMenu.argtypes = [wintypes.HMENU]
+        user32.DestroyMenu.restype = wintypes.BOOL
         user32.SetForegroundWindow.argtypes = [wintypes.HWND]
+        user32.SetForegroundWindow.restype = wintypes.BOOL
         user32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+        user32.GetCursorPos.argtypes = [ctypes.POINTER(wintypes.POINT)]
+        user32.GetCursorPos.restype = wintypes.BOOL
+        user32.GetForegroundWindow.argtypes = []
+        user32.GetForegroundWindow.restype = wintypes.HWND
 
         MF_STRING, MF_GRAYED, MF_CHECKED, MF_POPUP, MF_SEPARATOR = 0x0, 0x1, 0x8, 0x10, 0x800
         actions: dict[int, Any] = {}
-        submenus = []
         next_id = [100]
+
+        def menu_handle(h) -> int:
+            return int(ctypes.cast(h, ctypes.c_void_p).value or 0)
 
         def build(entries: list[tuple]):
             h = user32.CreatePopupMenu()
@@ -762,8 +857,7 @@ class Tray:
                     user32.AppendMenuW(h, MF_SEPARATOR, 0, None)
                 elif sub is not None:
                     hs = build(sub)
-                    submenus.append(hs)
-                    user32.AppendMenuW(h, MF_POPUP | MF_STRING, hs, label)
+                    user32.AppendMenuW(h, MF_POPUP | MF_STRING, menu_handle(hs), label)
                 else:
                     flags = MF_STRING | (MF_CHECKED if checked else 0) | (0 if enabled and action else MF_GRAYED)
                     cid = next_id[0]
@@ -775,28 +869,48 @@ class Tray:
 
         entries = self._native_menu_entries()
         hmenu = build(entries)
-        owner = self._menu_owner
-        hwnd = owner.Handle.ToInt64() if owner is not None else (self.api.hwnd or 0)
+        hwnd = self._notify_hwnd()
         pt = wintypes.POINT()
-        user32.GetCursorPos(ctypes.byref(pt))
+        got_cursor = bool(user32.GetCursorPos(ctypes.byref(pt)))
+        # The tray sits on the bottom edge. Align the menu upward so it stays on screen.
+        # A point at the top of the screen with bottom-align draws the menu above the screen.
+        TPM_RETURNCMD, TPM_RIGHTBUTTON, TPM_BOTTOMALIGN = 0x0100, 0x0002, 0x0020
+        align = TPM_BOTTOMALIGN if pt.y > 220 else 0
+        desktop_host.set_menu_tracking(True)
         try:
-            if owner is not None:
-                owner.Show()
-            user32.SetForegroundWindow(ctypes.c_void_p(hwnd))
-            TPM_RETURNCMD, TPM_RIGHTBUTTON, TPM_BOTTOMALIGN = 0x0100, 0x0002, 0x0020
+            fg_ok = bool(user32.SetForegroundWindow(hwnd))
             cmd = user32.TrackPopupMenu(
-                hmenu, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_BOTTOMALIGN, pt.x, pt.y, 0, ctypes.c_void_p(hwnd), None
+                hmenu, TPM_RETURNCMD | TPM_RIGHTBUTTON | align, int(pt.x), int(pt.y), 0, hwnd, None
             )
-            user32.PostMessageW(ctypes.c_void_p(hwnd), 0x0000, 0, 0)
+            user32.PostMessageW(hwnd, 0x0000, 0, 0)
         finally:
+            desktop_host.set_menu_tracking(False)
             user32.DestroyMenu(hmenu)
-        log(f"tray native menu closed cmd={cmd}")
+        fg_now = desktop_host._h(user32.GetForegroundWindow())
+        log(
+            f"tray native menu closed cmd={cmd} cursor=({pt.x},{pt.y}) cursor_ok={got_cursor} "
+            f"fg_ok={fg_ok} hwnd={hwnd:#x} foreground={fg_now:#x}"
+        )
         fn = actions.get(int(cmd)) if cmd else None
         if fn is not None:
             try:
                 fn()
             except Exception:
                 log("tray action failed: " + traceback.format_exc())
+
+    def _post_menu(self) -> None:
+        """Queue the menu so the tray click's mouse-up cannot close it."""
+        from System import Action
+
+        target = self._menu_owner
+        if target is None and self.api.app is not None:
+            target = getattr(self.api.app.window, "native", None)
+        if target is None:
+            self._show_native_menu()
+            return
+        action = Action(self._show_native_menu)
+        self._menu_action = action  # keep the delegate alive until the UI thread runs it
+        target.BeginInvoke(action)
 
     def _on_mouse_up(self, _s, e) -> None:
         try:
@@ -805,7 +919,7 @@ class Tray:
             if e.Button not in (MouseButtons.Left, MouseButtons.Right):
                 return
             log(f"tray click button={e.Button}")
-            self._show_native_menu()
+            self._post_menu()
         except Exception:
             log("tray click failed: " + traceback.format_exc())
 
@@ -864,6 +978,9 @@ class Tray:
 
 # ---------------------------------------------------------------- app controller
 class App:
+    # See Tray: keep pywebview's JS walker out of the WinForms form and the exit event.
+    _serializable = False
+
     def __init__(self, api: Api, window: webview.Window, start_mode: str) -> None:
         self.api = api
         self.window = window
@@ -873,6 +990,12 @@ class App:
         self.exit_event = None
         self.setup_started = False
         self.setup_done = False
+        self._setup_wait_started = False
+        self._setup_timer = None
+        self._setup_tick = None
+        self._arm_action = None
+        self._ui_actions: set[Any] = set()
+        self._webview_wait_started = 0.0
         api.app = self
 
     def create_exit_event(self) -> None:
@@ -891,41 +1014,152 @@ class App:
 
     # -- UI thread helpers
     def _on_ui(self, fn) -> None:
+        """Run fn on the WinForms UI thread.
+
+        Control.Invoke blocks inside a pythonnet call until the UI thread has run fn.
+        On a cold start that thread is still inside pywebview's Show(), before
+        Application.Run, so the posted call is never dispatched and this wait never
+        returns (08:41). If the call does get in, the waiter still holds the pythonnet
+        transition while fn touches WinForms again, which deadlocks tray setup (01:08,
+        hwnd was logged, the icon never was). BeginInvoke only posts. The wait is a
+        Python event, so the GIL and the .NET transition are released before fn runs.
+        """
         form = getattr(self.window, "native", None)
         if form is None:
             fn()
             return
         try:
-            if form.InvokeRequired:
-                from System import Action
+            from System import Action
 
-                form.Invoke(Action(fn))
+            if not form.InvokeRequired:
+                fn()
                 return
+            done = threading.Event()
+            error: list[BaseException] = []
+
+            def wrapper():
+                try:
+                    fn()
+                except BaseException as exc:
+                    error.append(exc)
+                finally:
+                    done.set()
+                    self._ui_actions.discard(action)
+
+            action = Action(wrapper)
+            self._ui_actions.add(action)
+            form.BeginInvoke(action)
         except Exception:
             log("UI-thread dispatch failed: " + traceback.format_exc())
             raise
-        fn()
+        if not done.wait(8):
+            log("UI-thread dispatch still waiting")
+            done.wait()
+        if error:
+            raise error[0]
 
     def on_shown(self) -> None:
-        # pywebview fires 'shown' on a background worker thread, and with hidden=True it
-        # calls Show() and then Hide() right after. So wait a moment, then do all window
-        # and tray setup on the WinForms UI thread (a NotifyIcon created on a thread
-        # without a message loop disappears immediately).
+        # pywebview fires 'shown' from Form.Shown, which runs inside Show() before
+        # Application.Run. Setup has to stay off that stack: a NotifyIcon needs the
+        # real message loop, and anything synchronous here deadlocks WebView2.
         log("shown event received")
+        if self.shutting_down or self.setup_started or self._setup_wait_started:
+            return
+        self._setup_wait_started = True
+        threading.Thread(target=self._wait_and_arm_setup, name="discplay-setup", daemon=True).start()
 
-        def later():
-            time.sleep(0.8)
-            if self.shutting_down:
-                return
-            try:
-                self._on_ui(self._setup_ui)
-            except Exception:
-                log("setup dispatch failed: " + traceback.format_exc())
+    def _wait_and_arm_setup(self) -> None:
+        next_log = time.monotonic() + 5.0
+        while not self.shutting_down and not self.setup_started:
+            hwnd = desktop_host.pumping_top_level("DiscPlay")
+            if hwnd:
+                try:
+                    self._post_arm_setup()
+                    log("ui thread is pumping; setup armed")
+                    return
+                except Exception:
+                    log("setup arm failed: " + traceback.format_exc())
+            if time.monotonic() >= next_log:
+                log("waiting for the WinForms message loop")
+                next_log = time.monotonic() + 5.0
+            time.sleep(0.05)
 
-        threading.Thread(target=later, name="discplay-setup", daemon=True).start()
+    def _post_arm_setup(self) -> None:
+        form = getattr(self.window, "native", None)
+        if form is None:
+            raise RuntimeError("DiscPlay form is not created yet")
+        from System import Action
+
+        action = Action(self._arm_setup)
+        self._arm_action = action  # keep the delegate alive until the UI thread runs it
+        form.BeginInvoke(action)
+
+    def _stop_setup_timer(self) -> None:
+        timer = self._setup_timer
+        self._setup_timer = None
+        self._setup_tick = None
+        if timer is None:
+            return
+        try:
+            timer.Stop()
+            timer.Dispose()
+        except Exception:
+            pass
+
+    def _webview_ready(self) -> bool:
+        """True once Edge has created CoreWebView2. Docking before that crashes the browser."""
+        form = getattr(self.window, "native", None)
+        browser = getattr(form, "browser", None) if form is not None else None
+        web = getattr(browser, "webview", None) if browser is not None else None
+        if web is None:
+            return False
+        try:
+            return web.CoreWebView2 is not None
+        except Exception:
+            return False
+
+    def _start_setup_timer(self) -> None:
+        from System.Windows.Forms import Timer
+
+        timer = Timer()
+        timer.Interval = 50
+
+        def tick(_s, _e):
+            self._arm_setup()
+
+        self._setup_tick = tick
+        timer.Tick += tick
+        timer.Start()
+        self._setup_timer = timer
+
+    def _arm_setup(self) -> None:
+        """UI thread. Setup runs from Application.Run, after WebView2 has a controller.
+
+        Show()'s nested pump and a synchronous wait for the controller are the cold-start
+        deadlock. A timer just comes back later, so the controller's own completion can run.
+        """
+        if self.shutting_down or self.setup_started:
+            self._stop_setup_timer()
+            return
+        from System.Windows.Forms import Application
+
+        if self._webview_wait_started == 0.0:
+            self._webview_wait_started = time.monotonic()
+        loop_running = bool(Application.MessageLoop)
+        web_ready = self._webview_ready() if loop_running else False
+        waited = time.monotonic() - self._webview_wait_started
+        if loop_running and (web_ready or waited > 15.0):
+            if not web_ready:
+                log("webview still initializing after 15s; continuing setup")
+            self._stop_setup_timer()
+            self._setup_ui()
+            return
+        if self._setup_timer is None:
+            self._start_setup_timer()
+            log("setup deferred until Application.Run" if not loop_running else "setup deferred until WebView2 is ready")
 
     def _setup_ui(self) -> None:
-        if self.setup_started:
+        if self.setup_started or self.shutting_down:
             return
         self.setup_started = True
         try:
@@ -940,8 +1174,22 @@ class App:
                 self._dock()
             try:
                 if form is not None:
+                    form.Opacity = 1
                     form.Show()
                     form.Visible = True
+                    web = getattr(getattr(form, "browser", None), "webview", None)
+                    if web is not None:
+                        web.Visible = True
+                    # Focus only after CoreWebView2 exists. The old Form.Shown Focus() ran
+                    # inside Show(), before Application.Run, and waited forever on a cold start.
+                    if self._webview_ready():
+                        try:
+                            form.browser.webview.Focus()
+                        except Exception:
+                            log("webview focus failed: " + traceback.format_exc())
+                    # Desktop mode is WS_EX_NOACTIVATE and must not take foreground.
+                    if self.start_mode != "desktop":
+                        form.Activate()
             except Exception:
                 log("form.Show failed: " + traceback.format_exc())
             if self.api.hwnd:
@@ -1205,6 +1453,30 @@ def replace_existing_instance() -> None:
         pass
 
 
+def _patch_pywebview_shown() -> None:
+    """Do not call WebView2.Focus() from Form.Shown.
+
+    pywebview shows a hidden window with Show() before Application.Run, and Form.Shown
+    focuses the WebView2. On a cold browser start Focus() waits for the controller,
+    the controller's completion is posted to this same thread, and Show() never
+    returns — so the message loop never starts and every Control.Invoke hangs.
+    DiscPlay focuses nothing at startup: desktop mode is WS_EX_NOACTIVATE, and window
+    mode activates the form later from _setup_ui once Application.Run is up.
+    """
+    import webview.platforms.winforms as winforms
+
+    form_cls = winforms.BrowserView.BrowserForm
+    if getattr(form_cls, "_discplay_shown_patched", False):
+        return
+
+    def on_shown(self, *_args):
+        if not winforms.is_cef:
+            self.shown.set()
+
+    form_cls.on_shown = on_shown
+    form_cls._discplay_shown_patched = True
+
+
 def main() -> None:
     args = sys.argv[1:]
     if "--exit" in args:
@@ -1261,6 +1533,7 @@ def main() -> None:
 
     threading.Thread(target=boot_fallback, name="discplay-boot-fallback", daemon=True).start()
     window.events.closed += app.on_closed
+    _patch_pywebview_shown()
     try:
         webview.start(debug="--debug" in args)
     finally:

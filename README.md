@@ -1,23 +1,26 @@
 # DiscPlay
 
-Frameless Windows desktop "now playing" display: listens to an input device, identifies the song with ShazamIO, downloads album art, and draws a live audio visualizer. Personal use. Base version (UI is a placeholder until the nostalgic art direction lands).
+Version 0.1.0 (`VERSION`). Frameless Windows "now playing" display: listens to an input device, identifies the song with ShazamIO, downloads album art, and draws a live audio visualizer. Personal use.
+
+The default launch docks the window behind the desktop icons and keeps the controls on a taskbar tray icon.
 
 ## Launch
 
 ```powershell
 cd C:\Users\User\Documents\PythonProject\discplay
-.\.venv\Scripts\python.exe main.py        # with console (shows errors)
-.\.venv\Scripts\pythonw.exe main.py       # no console window
+.\.venv\Scripts\python.exe main.py        # desktop background, with console
+.\.venv\Scripts\pythonw.exe main.py       # same, no console window
+.\.venv\Scripts\python.exe main.py --window   # normal frameless 1280x720 window
 ```
 
 Debug (right-click > Inspect in the window): `.\.venv\Scripts\python.exe main.py --debug`
 
 ## Use
 
-- Pick an input device (default marked `*`). A microphone hears the room; **Stereo Mix (Realtek)** hears what the PC itself plays.
-- **Listen** starts capture. **Identify Now** (or Space) recognizes the last ~10 s.
-- **Auto** (on by default) identifies every ~25 s while listening, but only when the sound is above a quiet threshold, so silence never triggers Shazam.
-- Drag the title bar to move the window. `–` minimize, `□` / F11 fullscreen, `✕` close.
+- The tray icon sits on the taskbar. Click it for Listen, Identify Now, Auto-Identify, input device, theme, Window Mode, and Exit.
+- Pick an input device (default marked `*`). A microphone hears the room. **Stereo Mix (Realtek)** hears what the PC itself plays.
+- Listening starts on launch in desktop mode. **Auto-Identify** is on by default and identifies once per track, from the gap between songs or from the recognised duration.
+- In Window Mode, drag the title bar to move the window. `–` minimize, `□` / F11 fullscreen, `✕` close.
 
 ## Files
 
@@ -35,5 +38,5 @@ py -3.12 -m venv .venv
 
 ## Notes
 
-- ShazamIO uses Shazam's unofficial API; it can rate-limit or change. Keep auto-identify at ~25 s.
+- ShazamIO uses Shazam's unofficial API; it can rate-limit or change. Auto-identify fires once per track, not on a fixed timer.
 - Later packaging: PyInstaller `--onedir`.

@@ -63,7 +63,10 @@ SW_HIDE = 0
 SW_SHOWNOACTIVATE = 4
 
 WM_CLOSE = 0x0010
+WM_NULL = 0x0000
+WM_GETTEXT = 0x000D
 WM_SPAWN_WORKER = 0x052C
+SMTO_ABORTIFHUNG = 0x0002
 
 RDW_REFRESH = 0x1 | 0x4 | 0x80 | 0x100  # INVALIDATE | ERASE | ALLCHILDREN | UPDATENOW (Deskland)
 
@@ -158,9 +161,45 @@ def class_name(hwnd: int) -> str:
 
 
 def window_text(hwnd: int) -> str:
+    """Title of hwnd.
+
+    Cross-thread GetWindowText sends WM_GETTEXT and waits forever if that thread is not
+    pumping (the cold-start deadlock). Same-thread reads go straight to the window proc.
+    Everyone else gets SendMessageTimeout so a stuck thread cannot wedge setup.
+    """
+    hwnd = _h(hwnd)
+    if not hwnd:
+        return ""
     buf = ctypes.create_unicode_buffer(256)
-    user32.GetWindowTextW(hwnd, buf, 256)
-    return buf.value
+    pid = wintypes.DWORD()
+    tid = int(user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid)) or 0)
+    if tid == int(kernel32.GetCurrentThreadId() or 0):
+        user32.GetWindowTextW(hwnd, buf, 256)
+        return buf.value
+    got = ctypes.c_size_t()
+    ok = user32.SendMessageTimeoutW(
+        hwnd, WM_GETTEXT, 256, ctypes.addressof(buf), SMTO_ABORTIFHUNG, 200, ctypes.byref(got)
+    )
+    return buf.value if ok else ""
+
+
+def window_responds(hwnd: int, timeout_ms: int = 50) -> bool:
+    """True when hwnd's thread dispatches a sent WM_NULL within timeout_ms."""
+    hwnd = _h(hwnd)
+    if not hwnd or not user32.IsWindow(hwnd):
+        return False
+    got = ctypes.c_size_t()
+    return bool(user32.SendMessageTimeoutW(
+        hwnd, WM_NULL, 0, 0, SMTO_ABORTIFHUNG, int(timeout_ms), ctypes.byref(got)
+    ))
+
+
+def pumping_top_level(title: str, timeout_ms: int = 50) -> int:
+    """This process's top-level window titled `title`, once its UI thread is pumping."""
+    hwnd = _find_own_top_level(title)
+    if hwnd and window_responds(hwnd, timeout_ms):
+        return hwnd
+    return 0
 
 
 def _style(hwnd: int) -> int:
@@ -340,14 +379,25 @@ class _Dock:
         self.timer: threading.Thread | None = None
         self.timer_stop = threading.Event()
         self.z_fixes = 0
+        self.z_paused = False  # true while the tray menu is open; z-order changes dismiss it
         self.on_destroyed: Callable[[], None] | None = None
 
 
 _dock = _Dock()
 
 
+def set_menu_tracking(active: bool) -> None:
+    """Pause desktop z-order fixes while the tray menu is open.
+
+    SetWindowPos on the docked window during TrackPopupMenu closes the menu at once.
+    """
+    _dock.z_paused = bool(active)
+
+
 def _ensure_z_order() -> None:
     d = _dock
+    if d.z_paused:
+        return
     if not d.attached or not d.raised or not d.z_anchor or not user32.IsWindow(d.z_anchor):
         return
     if not user32.IsWindow(d.hwnd):
@@ -404,21 +454,16 @@ def _start_watchers() -> None:
         d.timer_stop.clear()
 
         def loop():
-            # Out-of-context WinEvent callbacks are delivered through this thread's message
-            # queue, so pump it; the periodic check covers anything the hook misses.
-            msg = wintypes.MSG()
+            # The WinEvent hook is installed on the WinForms UI thread, and Application.Run
+            # delivers those callbacks. This thread only rechecks z-order. Pumping messages
+            # here is wrong: DispatchMessage on a thread that does not own the window can
+            # kill the process, and a z-order fix during TrackPopupMenu closes the tray menu.
             tick = 0
             while not d.timer_stop.is_set():
-                try:
-                    while user32.PeekMessageW(ctypes.byref(msg), None, 0, 0, 1):
-                        user32.TranslateMessage(ctypes.byref(msg))
-                        user32.DispatchMessageW(ctypes.byref(msg))
-                except Exception:
-                    pass
                 tick += 1
                 if tick % 4 == 0:  # every ~400 ms, like Deskland's icon timer
                     with d.lock:
-                        if d.attached:
+                        if d.attached and not d.z_paused:
                             if not user32.IsWindow(d.hwnd):
                                 # Explorer rebuilt the desktop and destroyed our child window
                                 d.attached = False
