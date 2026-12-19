@@ -1,6 +1,14 @@
 # DiscPlay
 
-Version 0.2.0 (`VERSION`). Frameless Windows "now playing" display: listens to an input device, identifies the song with Shazam, takes the artist and title from Apple, and draws a live audio visualizer. Personal use.
+Version 0.3.0 (`VERSION`). Frameless Windows "now playing" display: listens to an input device, identifies the song with Shazam, takes the artist and title from Apple, and draws a live audio visualizer. Personal use.
+
+## 0.3.0
+
+Themes are packs. Broadway and Hi-Fi each have their own page, stylesheet, and script in `ui/themes/<id>/`. The player loads that script only while the pack is the active theme, and the tray lists a theme only when its folder is installed. The two current themes look the same as in 0.2.0: Broadway is the street billboard with the auto-hiding bar, and Hi-Fi is the original layout.
+
+## 0.2.0
+
+Shazam identifies the recording. The on-screen artist and title come from Apple, using the recording's own ISRC storefront. A Shazam miss is sent to AudioTag once 15 seconds of that song are in the buffer.
 
 The default launch docks the window behind the desktop icons and keeps the controls on a taskbar tray icon.
 
@@ -26,10 +34,11 @@ Debug (right-click > Inspect in the window): `.\.venv\Scripts\python.exe main.py
 
 ## Files
 
-- `main.py` - pywebview frameless window and JS API (`get_devices`, `start_listening`, `stop_listening`, `identify_now`, `set_auto_identify`, `get_state`, `get_spectrum`, `minimize_window`, `toggle_fullscreen`, `close_window`).
+- `main.py` - pywebview frameless window and JS API (`get_devices`, `start_listening`, `stop_listening`, `identify_now`, `set_auto_identify`, `get_state`, `get_spectrum`, `list_themes`, `read_theme_script`, `set_theme`, `minimize_window`, `toggle_fullscreen`, `close_window`).
 - `audio.py` - sounddevice capture into a 20 s ring buffer, 32-band smoothed spectrum, waveform, RMS. Shazam uses the last 6–10 s. AudioTag uses the last 15 s.
 - `recognizer.py` - WAV encoding, ShazamIO recognition, iTunes names and 600x600 art, AudioTag fallback. Art is cached in `cache/` and returned as a base64 data URL.
-- `ui/` - `index.html`, `styles.css` (theme variables at the top), `app.js` (canvas visualizer).
+- `ui/` - the host page (`index.html`, `styles.css`, `app.js`). It draws the title bar and the Listen controls, polls playback, and loads one theme pack.
+- `ui/themes/<id>/` - a theme pack: `theme.json`, `theme.css`, `theme.js`. The tray lists a pack only when that folder is installed, and its script runs only while it is the active theme. `broadway` is the street billboard. `hifi` is the original layout. Add a pack by adding another folder; the host has no copy of it.
 
 ## Setup (already done)
 

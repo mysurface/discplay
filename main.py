@@ -10,6 +10,7 @@ because clicks on the desktop go to the desktop icons, not to DiscPlay.
 """
 from __future__ import annotations
 
+import json
 import os
 import re
 from collections import deque
@@ -61,8 +62,81 @@ NO_MATCH_RETRY_DELAYS = (15.0, 25.0, 35.0)  # bounded retries after a no match w
 WINDOW_WIDTH = 1280
 WINDOW_HEIGHT = 720
 
-THEMES = [("broadway", "Broadway (Real Photo)"), ("hifi", "Hi-Fi (original)")]
 EXIT_EVENT_NAME = "Local\\DiscPlay_Exit_9f3c"
+_THEME_ID = re.compile(r"[A-Za-z0-9_-]+")
+_theme_skip_logged: set[str] = set()
+
+
+def _skip_theme(name: str, reason: str) -> None:
+    if name in _theme_skip_logged:
+        return
+    _theme_skip_logged.add(name)
+    log(f"theme skipped: {name} ({reason})")
+
+
+def installed_themes() -> list[dict[str, str]]:
+    """Packs under ui/themes/<id>/ that have theme.json, theme.css, and theme.js.
+
+    The folder name is the theme id. Anything else is not offered, and its script
+    is never read, so a pack that is not installed has nothing for the player to run.
+    """
+    root = BASE_DIR / "ui" / "themes"
+    found: list[dict[str, str]] = []
+    if not root.is_dir():
+        return found
+    for folder in sorted(root.iterdir(), key=lambda p: p.name.lower()):
+        if not folder.is_dir() or not _THEME_ID.fullmatch(folder.name):
+            continue
+        meta_path = folder / "theme.json"
+        if not meta_path.is_file():
+            continue
+        if not (folder / "theme.css").is_file() or not (folder / "theme.js").is_file():
+            _skip_theme(folder.name, "missing theme.css or theme.js")
+            continue
+        try:
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        except Exception:
+            _skip_theme(folder.name, "theme.json unreadable")
+            continue
+        if not isinstance(meta, dict) or str(meta.get("id") or "") != folder.name:
+            _skip_theme(folder.name, "id does not match its folder")
+            continue
+        found.append(
+            {
+                "id": folder.name,
+                "label": str(meta.get("label") or folder.name),
+                "chrome": "autohide" if meta.get("chrome") == "autohide" else "bar",
+                "controls": "stage" if meta.get("controls") == "stage" else "chrome",
+            }
+        )
+    return found
+
+
+def default_theme_id(themes: list[dict[str, str]] | None = None) -> str | None:
+    themes = installed_themes() if themes is None else themes
+    for theme in themes:
+        if theme["id"] == "broadway":
+            return "broadway"
+    return themes[0]["id"] if themes else None
+
+
+def theme_script(theme_id: str) -> str | None:
+    """Return one installed pack's script. Unknown ids and paths outside ui/themes are refused."""
+    theme_id = str(theme_id or "")
+    if not _THEME_ID.fullmatch(theme_id):
+        return None
+    if not any(theme["id"] == theme_id for theme in installed_themes()):
+        return None
+    root = (BASE_DIR / "ui" / "themes").resolve()
+    path = (root / theme_id / "theme.js").resolve()
+    try:
+        path.relative_to(root)
+    except ValueError:
+        return None
+    try:
+        return path.read_text(encoding="utf-8")
+    except Exception:
+        return None
 
 
 def log(msg: str) -> None:
@@ -580,10 +654,23 @@ class Api:
     def get_spectrum(self) -> dict[str, Any]:
         return self.audio.spectrum()
 
+    def list_themes(self) -> dict[str, Any]:
+        """Installed packs only. A folder that is not a pack is absent from this list."""
+        themes = installed_themes()
+        return {"ok": True, "themes": themes, "default": default_theme_id(themes)}
+
+    def read_theme_script(self, theme_id: str) -> dict[str, Any]:
+        """The active pack's script. Refused unless that pack is installed."""
+        script = theme_script(theme_id)
+        if script is None:
+            return {"ok": False, "error": "unknown theme"}
+        return {"ok": True, "script": script}
+
     def set_theme(self, theme: str) -> dict[str, Any]:
-        """Called by the UI whenever the active theme changes (or on load)."""
-        if theme:
-            self.theme = str(theme)
+        """Called by the UI when the active pack changes (or on load)."""
+        theme = str(theme or "")
+        if any(item["id"] == theme for item in installed_themes()):
+            self.theme = theme
         return {"ok": True, "theme": self.theme}
 
     # ---------- window controls ----------
@@ -758,9 +845,15 @@ class Tray:
         items.Add(dev_menu)
 
         theme_menu = self._item("Theme")
-        active_theme = api.theme or THEMES[0][0]
-        for tid, tlabel in THEMES:
-            theme_menu.DropDownItems.Add(self._item(tlabel, lambda t=tid: self._choose_theme(t), checked=(tid == active_theme)))
+        themes = installed_themes()
+        active_theme = api.theme if any(t["id"] == api.theme for t in themes) else default_theme_id(themes)
+        if not themes:
+            theme_menu.DropDownItems.Add(self._item("No themes installed", enabled=False))
+        for t in themes:
+            tid = t["id"]
+            theme_menu.DropDownItems.Add(
+                self._item(t["label"], lambda chosen=tid: self._choose_theme(chosen), checked=(tid == active_theme))
+            )
         items.Add(theme_menu)
 
         items.Add(ToolStripSeparator())
@@ -812,11 +905,15 @@ class Tray:
             checked = (current == d["id"]) if current is not None else bool(d.get("default"))
             dev_sub.append((label, (lambda did=d["id"]: self._choose_device(did)), checked, True, None))
         entries.append(("Input Device", None, None, True, dev_sub))
-        active_theme = api.theme or THEMES[0][0]
-        theme_sub = [
-            (tlabel, (lambda t=tid: self._choose_theme(t)), tid == active_theme, True, None)
-            for tid, tlabel in THEMES
-        ]
+        themes = installed_themes()
+        active_theme = api.theme if any(t["id"] == api.theme for t in themes) else default_theme_id(themes)
+        if not themes:
+            theme_sub: list[tuple] = [("No themes installed", None, None, False, None)]
+        else:
+            theme_sub = [
+                (t["label"], (lambda chosen=t["id"]: self._choose_theme(chosen)), t["id"] == active_theme, True, None)
+                for t in themes
+            ]
         entries.append(("Theme", None, None, True, theme_sub))
         entries.append(("-", None, None, True, None))
         if api.mode == "desktop":
@@ -997,6 +1094,8 @@ class Tray:
             self.api.start_listening(device_id)
 
     def _choose_theme(self, theme: str) -> None:
+        if not any(t["id"] == theme for t in installed_themes()):
+            return
         self.api.theme = theme
         self.api.theme_rev += 1  # the UI picks this up on its next get_state poll
 
