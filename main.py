@@ -34,7 +34,18 @@ import manual_album_dialog  # noqa: E402
 import theme_settings_dialog  # noqa: E402
 import local_media  # noqa: E402
 
-BASE_DIR = Path(__file__).resolve().parent
+def _app_dir() -> Path:
+    """Folder that holds ui/, cache/ and the optional .dev.var.
+
+    Source run: the folder of this .py file. Frozen PyInstaller .exe: the folder of
+    DiscPlay.exe, so ui/ (theme packs included) and cache/ live beside the .exe.
+    """
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).resolve().parent
+    return Path(__file__).resolve().parent
+
+
+BASE_DIR = _app_dir()
 UI_FILE = BASE_DIR / "ui" / "index.html"
 LOG_FILE = BASE_DIR / "cache" / "discplay.log"
 HISTORY_FILE = BASE_DIR / "cache" / "history.json"  # last RECENT_MAX matched tracks (tray Recent Tracks)
@@ -348,6 +359,31 @@ def _copy_to_clipboard(text: str) -> bool:
     return ok
 
 
+
+APP_STATE_PATH = BASE_DIR / "cache" / "app_state.json"
+
+
+def load_app_state() -> dict[str, Any]:
+    try:
+        if APP_STATE_PATH.is_file():
+            data = json.loads(APP_STATE_PATH.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                return data
+    except Exception:
+        log("load_app_state failed: " + traceback.format_exc())
+    return {}
+
+
+def save_app_state(state: dict[str, Any]) -> None:
+    try:
+        APP_STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
+        tmp = APP_STATE_PATH.with_suffix(".tmp")
+        tmp.write_text(json.dumps(state, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        os.replace(tmp, APP_STATE_PATH)
+    except Exception:
+        log("save_app_state failed: " + traceback.format_exc())
+
+
 class Api:
     def __init__(self, mode: str) -> None:
         self._window: webview.Window | None = None
@@ -356,7 +392,9 @@ class Api:
         self._track: dict[str, Any] | None = None
         self._status = "Idle"
         self._identifying = False
-        self._auto = True
+        saved_state = load_app_state()
+        self._auto = bool(saved_state.get("auto_identify", True))
+        self._saved_device_id: int | None = saved_state.get("device_id") if isinstance(saved_state.get("device_id"), int) else None
         self._no_match = False
         # Track-boundary auto-identify state machine: SILENT -> ACTIVE_WAITING -> PLAYING
         self._auto_state = "SILENT"
@@ -384,7 +422,12 @@ class Api:
         # desktop / window mode + theme shared with the tray and the UI
         self.mode = mode  # "desktop" or "window"
         self.mode_rev = 0
-        self.theme: str | None = None  # reported by the UI once it has loaded
+        _saved_theme = saved_state.get("theme")
+        self.theme: str | None = (
+            _saved_theme
+            if isinstance(_saved_theme, str) and any(t["id"] == _saved_theme for t in installed_themes())
+            else None
+        )
         self.theme_rev = 0  # bumped when the tray changes the theme
         self.hwnd = 0
         self.tray: "Tray | None" = None
@@ -403,6 +446,14 @@ class Api:
     def bind(self, window: webview.Window) -> None:
         self._window = window
 
+    def _persist_app_state(self) -> None:
+        dev = self.audio.device_id if self.audio.device_id is not None else self._saved_device_id
+        save_app_state({
+            "theme": self.theme,
+            "device_id": dev,
+            "auto_identify": bool(self._auto),
+        })
+
     # ---------- devices / listening ----------
     def get_devices(self) -> dict[str, Any]:
         try:
@@ -417,6 +468,10 @@ class Api:
             if res.get("ok"):
                 # restart the state machine so a track already playing gets one identify after 8 s
                 self._reset_auto_state()
+                if self.audio.device_id is not None:
+                    self._saved_device_id = self.audio.device_id
+        if res.get("ok") and device_id is not None:
+            self._persist_app_state()
         return res
 
     def _reset_auto_state(self) -> None:
@@ -441,6 +496,7 @@ class Api:
             # turning Auto-Identify back on releases the manual album lock
             self.clear_manual_album(resume_auto=False)
         self._auto = bool(enabled)
+        self._persist_app_state()
         return {"ok": True, "auto": self._auto}
 
     # ---------- manual album (tray) ----------
@@ -1007,7 +1063,7 @@ class Api:
     def list_themes(self) -> dict[str, Any]:
         """Installed packs only. A folder that is not a pack is absent from this list."""
         themes = installed_themes()
-        return {"ok": True, "themes": themes, "default": default_theme_id(themes)}
+        return {"ok": True, "themes": themes, "default": default_theme_id(themes), "saved": self.theme}
 
     def read_theme_script(self, theme_id: str) -> dict[str, Any]:
         """The active pack's script. Refused unless that pack is installed."""
@@ -1020,7 +1076,9 @@ class Api:
         """Called by the UI when the active pack changes (or on load)."""
         theme = str(theme or "")
         if any(item["id"] == theme for item in installed_themes()):
-            self.theme = theme
+            if self.theme != theme:
+                self.theme = theme
+                self._persist_app_state()
         return {"ok": True, "theme": self.theme}
 
     # ---------- window controls ----------
@@ -1076,7 +1134,7 @@ def promote_tray_icon() -> None:
                         # venv pythonw relaunches the base python.exe, so the tray icon's
                         # path is python.exe. Matching only pythonw left the icon in the
                         # hidden overflow, under the chevron.
-                        if exe in ("python.exe", "pythonw.exe") and tip.startswith("DiscPlay"):
+                        if exe in ("python.exe", "pythonw.exe", "discplay.exe") and tip.startswith("DiscPlay"):
                             winreg.SetValueEx(k, "IsPromoted", 0, winreg.REG_DWORD, 1)
                             changed += 1
                             log(f"tray icon promote: {exe} tip={tip!r}")
@@ -1505,6 +1563,7 @@ class Tray:
         if not any(t["id"] == theme for t in installed_themes()):
             return
         self.api.theme = theme
+        self.api._persist_app_state()
         self.api.theme_rev += 1  # the UI picks this up on its next get_state poll
 
     def notify_balloon(self, text: str) -> None:
@@ -1754,7 +1813,11 @@ class App:
                 # opening the audio device can block; never do it on the WinForms UI thread,
                 # or the tray menu and window messages stop responding
                 def start_audio():
-                    res = self.api.start_listening(None)
+                    want_dev = self.api._saved_device_id
+                    res = self.api.start_listening(want_dev)
+                    if not res.get("ok") and want_dev is not None:
+                        log(f"saved device {want_dev} unavailable ({res.get('error')}); falling back to default")
+                        res = self.api.start_listening(None)
                     log(f"auto-start listening: {res}")
                 threading.Thread(target=start_audio, name="discplay-autostart-audio", daemon=True).start()
             # keep checking that the docked window stays visible (e.g. if something hides it)
@@ -1904,15 +1967,16 @@ class App:
 
 
 def _discplay_pids() -> list[int]:
-    """PIDs of other DiscPlay pythonw/python processes (never touches other apps)."""
+    """PIDs of other DiscPlay processes (python main.py or DiscPlay.exe; never touches other apps)."""
     import subprocess
 
     me = os.getpid()
     try:
         out = subprocess.run(
             ["powershell", "-NoProfile", "-Command",
-             "Get-CimInstance Win32_Process | Where-Object { ($_.Name -eq 'pythonw.exe' -or $_.Name -eq 'python.exe') "
-             "-and $_.CommandLine -match 'main\\.py' -and $_.CommandLine -notmatch 'VoiceStudio' } | "
+             "Get-CimInstance Win32_Process | Where-Object { (($_.Name -eq 'pythonw.exe' -or $_.Name -eq 'python.exe') "
+             "-and $_.CommandLine -match 'main\\.py' -and $_.CommandLine -notmatch 'VoiceStudio') "
+             "-or $_.Name -eq 'DiscPlay.exe' } | "
              "ForEach-Object { $_.ProcessId }"],
             capture_output=True, text=True, timeout=15,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
@@ -2096,6 +2160,13 @@ def main() -> None:
             pass
         log("process end")
 
+
+if getattr(sys, "frozen", False):
+    # --noconsole build has no console: sys.stdout/sys.stderr are None.
+    if sys.stdout is None:
+        sys.stdout = open(os.devnull, "w", encoding="utf-8")
+    if sys.stderr is None:
+        sys.stderr = open(os.devnull, "w", encoding="utf-8")
 
 if __name__ == "__main__":
     try:

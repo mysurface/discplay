@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import re
 import threading
 import time
@@ -26,7 +27,14 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
-BASE_DIR = Path(__file__).resolve().parent
+def _app_dir() -> Path:
+    """Folder of main.py, or of DiscPlay.exe when frozen by PyInstaller."""
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).resolve().parent
+    return Path(__file__).resolve().parent
+
+
+BASE_DIR = _app_dir()
 LOG_FILE = BASE_DIR / "cache" / "discplay.log"
 UA = "DiscPlay/0.5 (personal use)"
 MAX_RESULTS = 6

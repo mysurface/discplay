@@ -25,6 +25,7 @@
   let listening = false;
   let themes = [];
   let defaultTheme = "";
+  let savedTheme = "";
   let theme = "";
   let pack = null;
   let packCss = null;
@@ -97,6 +98,7 @@
     const res = await api.list_themes();
     themes = (res && res.themes) || [];
     defaultTheme = (res && res.default) || (themes[0] && themes[0].id) || "";
+    savedTheme = (res && res.saved) || "";
     fillThemeSelect();
   }
 
@@ -374,8 +376,10 @@
     try { await loadDevices(); } catch (e) { console.error(e); }
     try {
       await refreshThemes();
-      let saved = null;
-      try { saved = localStorage.getItem(THEME_KEY); } catch (e) { /* ignore */ }
+      let saved = savedTheme || null;
+      if (!saved) {
+        try { saved = localStorage.getItem(THEME_KEY); } catch (e) { /* ignore */ }
+      }
       await applyTheme(saved || defaultTheme);
     } catch (e) {
       console.error(e);

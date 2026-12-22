@@ -1,69 +1,106 @@
 # DiscPlay
 
-Version 0.6.0 (`VERSION`). Frameless Windows "now playing" display: listens to an input device, identifies the song with Shazam, takes the artist and title from Apple, and draws a live audio visualizer. Personal use.
+A frameless Windows desktop "now playing" display. DiscPlay listens to your Windows audio input (such as a microphone, webcam mic, or Line-In), identifies what's playing, and turns your desktop wallpaper into a live music display with swappable themes.
 
-## 0.6.0
+**[Download DiscPlay v1.0.0 for Windows](https://github.com/mysurface/discplay/releases/latest)**
 
-Added the **Photo Slideshow** theme (ui/themes/slideshow/), a generic declarative **Theme Settings…** engine (any theme pack can declare "settings" in its 	heme.json, saved per user in cache/theme_config/<id>.json and applied live), a fast token-scoped local photo server (local_media.py with EXIF orientation & HEIC support, skipping videos/sidecars), and **Set Album (Manual)…** in the tray (lbum_lookup.py + manual_album_dialog.py) to look up and lock album cover/artist/year via Discogs (DISCOGS_TOKEN in .dev.var), MusicBrainz, or iTunes while keeping live audio visuals running. Both WinForms tray dialogs use native Windows 11 dark title bars and 150% DPI-aware layouts.
+![DiscPlay MiniDisc Bento theme](docs/screenshots/bento.jpg)
+*MiniDisc Bento (default theme)*
 
-## 0.5.0
+| ![Broadway Big Display theme](docs/screenshots/broadway.jpg) | ![Flip Clock theme](docs/screenshots/flipclock.jpg) |
+| :---: | :---: |
+| **Broadway Big Display** | **Flip Clock** |
+| ![Sound Burger theme](docs/screenshots/soundburger.jpg) | ![Photo Slideshow theme](docs/screenshots/slideshow.jpg) |
+| **Sound Burger** | **Photo Slideshow** |
 
-Added the Sound Burger (yellow) and Flip Clock (Midnight Olive) themes, a tray Recent Tracks copy submenu (last 10) backed by `cache/history.json` plus an append-only `cache/play_history.log`, and suppressed raw backend error text from appearing on any visualization screen (errors remain in `cache/discplay.log`).
+See [RELEASE.md](RELEASE.md) for version history and [LICENSE](LICENSE) for MIT license terms.
 
-## 0.4.0
+---
 
-MiniDisc Bento (dark slate theme with CRT monitor, live dot-matrix EQ, phosphor oscilloscope, and cached History playlist) replaces the original Hi-Fi theme. The themes, in picker and tray order, are 1. MiniDisc Bento (default) and 2. Broadway Big Display. A saved Hi-Fi choice falls back to MiniDisc Bento.
+## Quick Start (Windows)
 
-## 0.3.0
+1. Download and unzip `discplay_v1.0.0.zip` into any folder you like.
+2. Double-click **`DiscPlay.exe`**.
+   - On first run, Windows SmartScreen may warn about an unsigned `.exe` — click **More info** -> **Run anyway**.
+3. DiscPlay docks cleanly behind your desktop icons and places an icon in your Windows system tray (bottom-right taskbar).
 
-Themes are packs. Broadway and Hi-Fi each have their own page, stylesheet, and script in `ui/themes/<id>/`. The player loads that script only while the pack is the active theme, and the tray lists a theme only when its folder is installed. The two current themes look the same as in 0.2.0: Broadway is the street billboard with the auto-hiding bar, and Hi-Fi is the original layout.
+---
 
+## Using the Tray Menu
 
-## 0.2.0
+Click the DiscPlay icon in the taskbar tray to control everything:
 
-Shazam identifies the recording. The on-screen artist and title come from Apple, using the recording's own ISRC storefront. A Shazam miss is sent to AudioTag once 15 seconds of that song are in the buffer.
+- **Stop Listening / Start Listening** — Pause or resume live audio capture and the visualizer.
+- **Identify Now** — Trigger an immediate song lookup on the current audio.
+- **Auto-Identify** — Checked by default. Automatically detects new songs as they play and updates the display.
+- **Set Album (Manual)…** — For vinyl, obscure CDs, or when you want to lock a specific album cover on screen. Enter a catalog number (e.g. `VICL-423`), a Discogs URL/ID, or `Artist Album`, pick a match, and press **Load**. Auto-Identify pauses while live audio visuals keep running; choose **Clear Manual** to resume Auto-Identify.
+- **Input Device** — Pick which audio source DiscPlay listens to (current default marked `*`). Choose a microphone or webcam mic to hear your room/speakers, **Line-In** for a wired source, or **Stereo Mix** (if enabled in Windows Sound settings) to capture PC playback.
+- **Theme** — Switch between the 5 built-in themes:
+  1. **MiniDisc Bento** *(default)* — Dark slate hi-fi rack with CRT visualizer, dot-matrix EQ, and recent history.
+  2. **Broadway Big Display** — Bold full-screen typography and large album art.
+  3. **Flip Clock** — Midnight Olive split-flap clock with now-playing card.
+  4. **Sound Burger** — Yellow portable turntable spinning your album art.
+  5. **Photo Slideshow** — Full-screen gallery of your local photos (JPG, PNG, WebP, iPhone HEIC; videos and edit files skipped automatically) with a subtle bottom-right music overlay.
+- **Theme Settings…** — Shown when the active theme has configurable settings (such as Photo Slideshow's photo folder, orientation filter, transition style, slide interval, and overlay style). Changes apply live when you click **Save**.
+- **Recent Tracks** — View the last 10 identified songs and click any entry to copy it to your clipboard.
+- **Window Mode / Desktop Mode** — Switch between desktop wallpaper mode and a normal frameless resizable window (drag the top bar to move, `F11` for fullscreen, `Space` to identify).
+- **Exit DiscPlay** — Cleanly stops audio capture and closes DiscPlay.
 
-The default launch docks the window behind the desktop icons and keeps the controls on a taskbar tray icon.
+---
 
-## Launch
+## Your Saved Settings & Song History
 
-```powershell
-cd C:\Users\User\Documents\PythonProject\discplay
-.\.venv\Scripts\python.exe main.py        # desktop background, with console
-.\.venv\Scripts\pythonw.exe main.py       # same, no console window
-.\.venv\Scripts\python.exe main.py --window   # normal frameless 1280x720 window
+DiscPlay keeps all personal data portable in a `cache\` folder created right beside `DiscPlay.exe`:
+
+- `cache\app_state.json` — Remembers your last theme, input device, and Auto-Identify toggle across restarts.
+- `cache\theme_config\<theme>.json` — Stores your per-theme settings (e.g. `slideshow.json`).
+- `cache\play_history.log` — Append-only listening log with sortable `YYYY-MM-DD HH:MM:SS` timestamps.
+- `cache\history.json` — Rolling last 10 tracks shown in the tray menu.
+
+---
+
+## Adding Custom Themes
+
+Themes live as standalone folders in `ui\themes\<id>\` right next to `DiscPlay.exe`. Each pack contains `theme.json`, `theme.css`, and `theme.js`. Drop a new folder into `ui\themes\` and restart DiscPlay—it appears automatically in the **Theme** menu, and any `"settings"` declared in its `theme.json` automatically appear in **Theme Settings…**.
+
+---
+
+## Optional API Keys (`.dev.var`)
+
+DiscPlay works out of the box with no accounts or keys. Two free optional keys unlock extra features:
+
+1. **`DISCOGS_TOKEN`** *(recommended for CD/vinyl catalog-number lookups in Set Album Manual)*:
+   - Sign in (or create a free account) on [Discogs](https://www.discogs.com/).
+   - Open [Discogs Developer Settings](https://www.discogs.com/settings/developers) and click **Generate new token**.
+   - Copy the personal access token.
+2. **`AUDIOTAG_API_KEY`** *(optional fallback when Shazam misses — free tier includes 3 hours of audio/month)*:
+   - Visit [AudioTag API](https://audiotag.info/api), sign up for a free account, and copy your API key from the dashboard.
+
+Create a plain text file named `.dev.var` in the **same folder as `DiscPlay.exe`** (or `main.py` if running from source) and paste whichever keys you want to use:
+
+```ini
+DISCOGS_TOKEN=your_discogs_personal_access_token
+AUDIOTAG_API_KEY=your_audiotag_key
 ```
 
-Debug (right-click > Inspect in the window): `.\.venv\Scripts\python.exe main.py --debug`
+Restart DiscPlay after saving `.dev.var`. Never share or commit `.dev.var` (it is already in `.gitignore`).
 
-## Use
+---
 
-- The tray icon sits on the taskbar. Click it for Listen, Identify Now, Auto-Identify, input device, theme (MiniDisc Bento, Broadway Big Display, Flip Clock, Sound Burger, or Photo Slideshow), Theme Settings (when the active theme defines settings), Set Album (Manual), Recent Tracks, Window Mode, and Exit.
-- Pick an input device (default marked `*`). A microphone hears the room. **Stereo Mix (Realtek)** hears what the PC itself plays.
-- Listening starts on launch in desktop mode. **Auto-Identify** is on by default. It identifies when a track starts, from the gap between songs or from the recognised duration, and retries a miss a few times.
-- Shazam hears the clip. Apple does not. After a match, the artist and title come from the free iTunes lookup. The storefront is the recording's own ISRC country, so a Japanese, Hong Kong, US, UK, or Brazilian release keeps that catalog's script. Nothing picks one country for every album.
-- A Shazam miss is sent to AudioTag once 15 seconds of the current song are in the buffer. AudioTag rejects anything under 12 seconds, so a short first shot waits instead of uploading. The key is `AUDIOTAG_API_KEY` in `.dev.var`, which is not committed.
-- In Window Mode, drag the title bar to move the window. `–` minimize, `□` / F11 fullscreen, `✕` close.
+## For Developers (Source & Release Build)
 
-## Files
-
-- `main.py` - pywebview frameless window and JS API (`get_devices`, `start_listening`, `stop_listening`, `identify_now`, `set_auto_identify`, `get_state`, `get_spectrum`, `list_themes`, `read_theme_script`, `set_theme`, `minimize_window`, `toggle_fullscreen`, `close_window`).
-- `audio.py` - sounddevice capture into a 20 s ring buffer, 32-band smoothed spectrum, waveform, RMS. Shazam uses the last 6–10 s. AudioTag uses the last 15 s.
-- `recognizer.py` - WAV encoding, ShazamIO recognition, iTunes names and 600x600 art, AudioTag fallback. Art is cached in `cache/` and returned as a base64 data URL.
-- `album_lookup.py` & `manual_album_dialog.py` - manual album search (Discogs / MusicBrainz / iTunes) and native WinForms picker dialog.
-- `theme_settings_dialog.py` & `local_media.py` - generic WinForms Theme Settings dialog driven by each theme's `theme.json` schema, plus a scoped read-only localhost image server (JPG/PNG/WebP/HEIC, EXIF-oriented, ignoring videos/sidecars).
-- `ui/` - the host page (`index.html`, `styles.css`, `app.js`). It draws the title bar and the Listen controls, polls playback, and loads one theme pack.
-- `ui/themes/<id>/` - a theme pack: `theme.json`, `theme.css`, `theme.js`. The tray lists a pack only when that folder is installed, and its script runs only while it is the active theme. `bento` is MiniDisc Bento (default), `broadway` is Broadway Big Display, `flipclock` is Flip Clock, `soundburger` is Sound Burger, and `slideshow` is Photo Slideshow. The order is set by `THEME_ORDER` in `main.py`. Add a pack by adding another folder; the host has no copy of it.
-
-## Setup (already done)
+Run from source:
 
 ```powershell
 py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\pythonw.exe main.py            # desktop wallpaper mode
+.\.venv\Scripts\python.exe main.py --window   # normal window mode
+.\.venv\Scripts\python.exe main.py --debug    # right-click > Inspect
 ```
 
-## Notes
+Build a release zip (`release\discplay_v<VERSION>.zip`):
 
-- ShazamIO uses Shazam's unofficial API; it can rate-limit or change. Auto-identify follows the track, not a fixed timer.
-- AudioTag's free allowance is 3 hours of audio a month. It does not charge unless you buy credit yourself. A miss still stops after the retries, even when both services return nothing.
-- Later packaging: PyInstaller `--onedir`.
+```powershell
+.\build_release.ps1
+```

@@ -6,3 +6,4 @@ dist/
 build/
 *.spec
 PLAN-exe-deployment.md
+release/

@@ -8,6 +8,7 @@ import io
 import json
 import os
 import re
+import sys
 import time
 import urllib.parse
 import urllib.request
@@ -19,7 +20,14 @@ import numpy as np
 from aiohttp_retry import ExponentialRetry
 from shazamio import Shazam
 
-CACHE_DIR = Path(__file__).resolve().parent / "cache"
+def _app_dir() -> Path:
+    """Folder of main.py, or of DiscPlay.exe when frozen by PyInstaller."""
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).resolve().parent
+    return Path(__file__).resolve().parent
+
+
+CACHE_DIR = _app_dir() / "cache"
 UA = "DiscPlay/0.1 (personal use)"
 RECOGNIZE_RATE = 16000
 SHAZAM_TIMEOUT_S = 15.0  # hard cap: shazamio retries up to 20 times and can otherwise hang for minutes
@@ -262,7 +270,7 @@ def _dev_var(name: str) -> str:
     env = os.environ.get(name, "").strip()
     if env:
         return env
-    path = Path(__file__).resolve().parent / ".dev.var"
+    path = _app_dir() / ".dev.var"
     if not path.is_file():
         return ""
     try:
