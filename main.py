@@ -10,6 +10,7 @@ because clicks on the desktop go to the desktop icons, not to DiscPlay.
 """
 from __future__ import annotations
 
+import ctypes
 import json
 import os
 import re
@@ -33,6 +34,9 @@ from recognizer import AUDIOTAG_TAKE_S, identify  # noqa: E402
 BASE_DIR = Path(__file__).resolve().parent
 UI_FILE = BASE_DIR / "ui" / "index.html"
 LOG_FILE = BASE_DIR / "cache" / "discplay.log"
+HISTORY_FILE = BASE_DIR / "cache" / "history.json"  # last RECENT_MAX matched tracks (tray Recent Tracks)
+PLAY_LOG_FILE = BASE_DIR / "cache" / "play_history.log"  # human-readable log of every detected track
+RECENT_MAX = 10
 
 QUIET_RMS = 0.004  # absolute floor: below this nothing is ever treated as music
 NEW_TRACK_HOLD_S = 6.0  # music needed before the one auto-identify of a new track
@@ -113,7 +117,7 @@ def installed_themes() -> list[dict[str, str]]:
 
 
 # Theme order in the picker and the tray, and the default theme first.
-THEME_ORDER = ("bento", "broadway")
+THEME_ORDER = ("bento", "broadway", "flipclock")
 
 
 def _theme_sort_key(folder: Path) -> tuple[int, str]:
@@ -185,6 +189,162 @@ def _track_label(t: dict[str, Any] | None) -> str:
     return f"{t.get('artist', '')} - {t.get('title', '')}"
 
 
+# ---------------------------------------------------------------- recent tracks / clipboard
+def track_copy_text(t: dict[str, Any] | None) -> str:
+    """'Artist - Title', or just the part that is known."""
+    if not t:
+        return ""
+    artist = str(t.get("artist") or "").strip()
+    title = str(t.get("title") or "").strip()
+    if artist and title:
+        return f"{artist} - {title}"
+    return artist or title
+
+
+def _history_entry(t: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "key": str(t.get("key") or ""),
+        "artist": str(t.get("artist") or ""),
+        "title": str(t.get("title") or ""),
+        "album": str(t.get("album") or ""),
+        "year": str(t.get("year") or ""),
+        "at": time.strftime("%Y-%m-%d %H:%M:%S"),
+    }
+
+
+def load_recent_history(path: Path | None = None) -> list[dict[str, Any]]:
+    path = path or HISTORY_FILE
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return []
+    except Exception:
+        log("recent history unreadable: " + traceback.format_exc(limit=1).strip().splitlines()[-1])
+        return []
+    if isinstance(data, dict):
+        data = data.get("tracks")
+    if not isinstance(data, list):
+        return []
+    out = [e for e in data if isinstance(e, dict) and (e.get("artist") or e.get("title"))]
+    return out[:RECENT_MAX]
+
+
+def add_recent_track(
+    history: list[dict[str, Any]], track: dict[str, Any], limit: int = RECENT_MAX
+) -> list[dict[str, Any]]:
+    """Newest first; a re-detected track moves to the top instead of being duplicated."""
+    entry = _history_entry(track)
+    kept = [
+        e
+        for e in history
+        if not _same_track(e, entry)
+        and track_copy_text(e).lower() != track_copy_text(entry).lower()
+    ]
+    return ([entry] + kept)[:limit]
+
+
+def save_recent_history(history: list[dict[str, Any]], path: Path | None = None) -> bool:
+    """Atomic UTF-8 write (temp file + replace) so a crash never leaves half a file."""
+    path = path or HISTORY_FILE
+    tmp = path.with_name(path.name + ".tmp")
+    try:
+        path.parent.mkdir(exist_ok=True)
+        with open(tmp, "w", encoding="utf-8", newline="\n") as f:
+            json.dump({"tracks": history[:RECENT_MAX]}, f, ensure_ascii=False, indent=2)
+            f.write("\n")
+        os.replace(tmp, path)
+        return True
+    except Exception:
+        log("recent history save failed: " + traceback.format_exc())
+        try:
+            tmp.unlink()
+        except Exception:
+            pass
+        return False
+
+
+def play_log_line(track: dict[str, Any], when: str | None = None) -> str:
+    stamp = when or time.strftime("%Y-%m-%d %H:%M:%S")
+    line = f"{stamp}  {track_copy_text(track)}"
+    album = str(track.get("album") or "").strip()
+    year = str(track.get("year") or "").strip()
+    extra = ", ".join(x for x in (album, year) if x)
+    if extra:
+        line += f"  ({extra})"
+    return line
+
+
+def append_play_log(track: dict[str, Any], path: Path | None = None) -> None:
+    path = path or PLAY_LOG_FILE
+    try:
+        path.parent.mkdir(exist_ok=True)
+        with open(path, "a", encoding="utf-8", newline="\n") as f:
+            f.write(play_log_line(track) + "\n")
+    except Exception:
+        log("play history log failed: " + traceback.format_exc())
+
+
+def _copy_to_clipboard(text: str) -> bool:
+    """Put Unicode text on the Windows clipboard (CF_UNICODETEXT), safe from any thread."""
+    if sys.platform != "win32":
+        return False
+    CF_UNICODETEXT = 13
+    GMEM_MOVEABLE = 0x0002
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    user32.OpenClipboard.argtypes = [ctypes.c_void_p]
+    user32.OpenClipboard.restype = ctypes.c_int
+    user32.EmptyClipboard.argtypes = []
+    user32.EmptyClipboard.restype = ctypes.c_int
+    user32.SetClipboardData.argtypes = [ctypes.c_uint, ctypes.c_void_p]
+    user32.SetClipboardData.restype = ctypes.c_void_p
+    user32.CloseClipboard.argtypes = []
+    user32.CloseClipboard.restype = ctypes.c_int
+    kernel32.GlobalAlloc.argtypes = [ctypes.c_uint, ctypes.c_size_t]
+    kernel32.GlobalAlloc.restype = ctypes.c_void_p
+    kernel32.GlobalLock.argtypes = [ctypes.c_void_p]
+    kernel32.GlobalLock.restype = ctypes.c_void_p
+    kernel32.GlobalUnlock.argtypes = [ctypes.c_void_p]
+    kernel32.GlobalUnlock.restype = ctypes.c_int
+    kernel32.GlobalFree.argtypes = [ctypes.c_void_p]
+    kernel32.GlobalFree.restype = ctypes.c_void_p
+
+    data = str(text).encode("utf-16-le") + b"\x00\x00"
+    opened = False
+    for _ in range(20):  # another app may hold the clipboard for a moment
+        if user32.OpenClipboard(None):
+            opened = True
+            break
+        time.sleep(0.025)
+    if not opened:
+        log("clipboard: OpenClipboard failed")
+        return False
+    handle = None
+    ok = False
+    try:
+        user32.EmptyClipboard()
+        handle = kernel32.GlobalAlloc(GMEM_MOVEABLE, len(data))
+        if not handle:
+            return False
+        ptr = kernel32.GlobalLock(handle)
+        if not ptr:
+            kernel32.GlobalFree(handle)
+            return False
+        ctypes.memmove(ptr, data, len(data))
+        kernel32.GlobalUnlock(handle)
+        if not user32.SetClipboardData(CF_UNICODETEXT, handle):
+            kernel32.GlobalFree(handle)
+            return False
+        handle = None  # the clipboard owns the memory now
+        ok = True
+    except Exception:
+        log("clipboard copy failed: " + traceback.format_exc())
+        return False
+    finally:
+        user32.CloseClipboard()
+    return ok
+
+
 class Api:
     def __init__(self, mode: str) -> None:
         self._window: webview.Window | None = None
@@ -226,6 +386,10 @@ class Api:
         self.hwnd = 0
         self.tray: "Tray | None" = None
         self.app: "App | None" = None
+        # Recent Tracks (tray submenu) and the play history log
+        self._history_lock = threading.Lock()
+        self._recent: list[dict[str, Any]] = load_recent_history()
+        self._last_logged: dict[str, Any] | None = None
 
     def bind(self, window: webview.Window) -> None:
         self._window = window
@@ -370,10 +534,40 @@ class Api:
         self._next_check_at = finished + delay
         return f"remaining={remaining:.1f}s next_check_in={delay:.1f}s"
 
+    def _record_detected(self, result: dict[str, Any]) -> None:
+        """Remember a matched track: Recent Tracks cache (last 10) + play_history.log.
+
+        Consecutive detections of the same song (end checks, retries) are logged once.
+        """
+        try:
+            with self._history_lock:
+                self._recent = add_recent_track(self._recent, result)
+                save_recent_history(self._recent)
+                last = self._last_logged
+                repeat = last is not None and (
+                    _same_track(last, result)
+                    or track_copy_text(last).lower() == track_copy_text(result).lower()
+                )
+                if not repeat and track_copy_text(result):
+                    append_play_log(result)
+                    self._last_logged = _history_entry(result)
+        except Exception:
+            log("record detected track failed: " + traceback.format_exc())
+
+    def recent_tracks(self) -> list[dict[str, Any]]:
+        with self._history_lock:
+            return [dict(e) for e in self._recent[:RECENT_MAX]]
+
+    def copy_text(self, text: str) -> dict[str, Any]:
+        """Called by the UI (Window mode) to copy text to the Windows clipboard."""
+        ok = _copy_to_clipboard(str(text or ""))
+        return {"ok": ok}
+
     def _apply_identify_result(self, result: dict[str, Any], kind: str, started: float, finished: float) -> None:
         with self._lock:
             prev = self._track
             if result.get("matched"):
+                self._record_detected(result)
                 same = _same_track(prev, result)
                 self._track = result
                 self._no_match = False
@@ -753,6 +947,11 @@ def promote_tray_icon() -> None:
 
 
 # ---------------------------------------------------------------- system tray
+def _menu_label(text: str, limit: int = 60) -> str:
+    text = " ".join(str(text).split())
+    return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
+
+
 class Tray:
     """WinForms NotifyIcon living on pywebview's WinForms UI thread (same message loop)."""
 
@@ -871,6 +1070,17 @@ class Tray:
             )
         items.Add(theme_menu)
 
+        recent_menu = self._item("Recent Tracks")
+        recent = api.recent_tracks()
+        if not recent:
+            recent_menu.DropDownItems.Add(self._item("No tracks yet", enabled=False))
+        for e in recent:
+            text = track_copy_text(e)
+            recent_menu.DropDownItems.Add(
+                self._item(_menu_label(text).replace("&", "&&"), lambda t=text: self._copy_recent(t))
+            )
+        items.Add(recent_menu)
+
         items.Add(ToolStripSeparator())
         if api.mode == "desktop":
             items.Add(self._item("Window Mode", lambda: self.app.set_mode("window")))
@@ -930,6 +1140,15 @@ class Tray:
                 for t in themes
             ]
         entries.append(("Theme", None, None, True, theme_sub))
+        recent = api.recent_tracks()
+        if not recent:
+            recent_sub: list[tuple] = [("No tracks yet", None, None, False, None)]
+        else:
+            recent_sub = []
+            for e in recent:
+                text = track_copy_text(e)
+                recent_sub.append((_menu_label(text), (lambda t=text: self._copy_recent(t)), None, True, None))
+        entries.append(("Recent Tracks", None, None, True, recent_sub))
         entries.append(("-", None, None, True, None))
         if api.mode == "desktop":
             entries.append(("Window Mode", lambda: self.app.set_mode("window"), None, True, None))
@@ -1107,6 +1326,10 @@ class Tray:
         if self.api.audio.listening or device_id != self.api.audio.device_id:
             # switching restarts capture on the new device; if stopped, just start it there
             self.api.start_listening(device_id)
+
+    def _copy_recent(self, text: str) -> None:
+        ok = _copy_to_clipboard(text)
+        log(f"tray recent track copied={ok}: {text}")
 
     def _choose_theme(self, theme: str) -> None:
         if not any(t["id"] == theme for t in installed_themes()):

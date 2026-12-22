@@ -1,0 +1,6 @@
+{
+  "id": "flipclock",
+  "label": "Flip Clock",
+  "chrome": "autohide",
+  "controls": "chrome"
+}

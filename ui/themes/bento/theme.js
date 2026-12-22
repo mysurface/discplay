@@ -134,6 +134,8 @@
       if (img.complete && img.naturalWidth === 0) fail();
     }
     renderHistory();
+    const hbox = q(".js-history");
+    if (hbox) hbox.addEventListener("click", onHistoryClick);
     const mdStage = q(".md-stage");
     if (typeof ResizeObserver === "function" && mdStage) {
       ro = new ResizeObserver(onResize);
@@ -273,6 +275,79 @@
     }
   }
 
+  // ---- click a history row to copy "Artist - Title" (Window mode only;
+  // on the desktop, clicks go to the desktop icons, so use the tray menu) ----
+  function historyCopyText(e) {
+    const artist = String((e && e.artist) || "").trim();
+    const title = String((e && e.title) || "").trim();
+    if (artist && title) return artist + " - " + title;
+    return artist || title;
+  }
+
+  function isWindowMode() {
+    return document.documentElement.getAttribute("data-mode") !== "desktop";
+  }
+
+  function copyText(text) {
+    const api = window.pywebview && window.pywebview.api;
+    if (api && typeof api.copy_text === "function") {
+      return Promise.resolve(api.copy_text(text)).then(
+        (r) => !!(r && r.ok),
+        () => fallbackCopy(text)
+      );
+    }
+    return Promise.resolve(fallbackCopy(text));
+  }
+
+  function fallbackCopy(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(text).then(() => true, () => legacyCopy(text));
+    }
+    return legacyCopy(text);
+  }
+
+  function legacyCopy(text) {
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.setAttribute("readonly", "");
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand("copy");
+      ta.remove();
+      return ok;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function flashCopied(row, ok) {
+    let pill = row.querySelector(".md-copied");
+    if (!pill) {
+      pill = document.createElement("span");
+      pill.className = "md-copied";
+      row.appendChild(pill);
+    }
+    pill.textContent = ok ? "COPIED" : "COPY FAILED";
+    pill.classList.toggle("is-failed", !ok);
+    row.classList.add("is-copied");
+    clearTimeout(row._copiedTimer);
+    row._copiedTimer = setTimeout(() => {
+      row.classList.remove("is-copied");
+    }, 1200);
+  }
+
+  function onHistoryClick(ev) {
+    if (!isWindowMode()) return;
+    const row = ev.target && ev.target.closest ? ev.target.closest(".md-hrow") : null;
+    if (!row || !row._copyText) return;
+    copyText(row._copyText).then((ok) => {
+      if (alive && row.isConnected) flashCopied(row, ok);
+    });
+  }
+
   function renderHistory() {
     const box = q(".js-history");
     if (!box) return;
@@ -289,6 +364,8 @@
     list.forEach((e, i) => {
       const row = document.createElement("div");
       row.className = "md-hrow" + (i === 0 && e.id === currentHistoryId ? " is-current" : "");
+      row._copyText = historyCopyText(e);
+      row.title = row._copyText;
       const thumb = document.createElement("div");
       thumb.className = "md-hthumb";
       if (e.thumb) {

@@ -432,6 +432,33 @@ html[data-theme="bento"] body { background: #12171A; }
   min-width: 0;
 }
 .md-hrow + .md-hrow { margin-top: 0.15cqw; }
+/* Window mode: click a row to copy "Artist - Title". Desktop clicks never reach DiscPlay. */
+html[data-mode="window"] .md-hrow {
+  position: relative;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+html[data-mode="window"] .md-hrow:hover { background: rgba(94, 176, 194, 0.08); }
+html[data-mode="window"] .md-hrow.is-current:hover { background: rgba(94, 176, 194, 0.18); }
+.md-copied {
+  position: absolute;
+  right: 0.5cqw;
+  top: 50%;
+  transform: translateY(-50%);
+  padding: 0.12cqw 0.5cqw;
+  border-radius: 99px;
+  background: var(--md-aqua);
+  color: #07100F;
+  font-family: var(--md-mono);
+  font-size: 0.62cqw;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+.md-hrow.is-copied .md-copied { opacity: 1; }
+.md-copied.is-failed { background: #b5482f; color: #fff; }
 .md-hrow.is-current {
   background: rgba(94, 176, 194, 0.12);
   box-shadow: inset 0.18cqw 0 0 var(--md-aqua);
