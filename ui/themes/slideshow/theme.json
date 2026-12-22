@@ -1,0 +1,20 @@
+{
+  "id": "slideshow",
+  "label": "Photo Slideshow",
+  "name": "Photo Slideshow",
+  "chrome": "autohide",
+  "controls": "chrome",
+  "settings": [
+    {"key": "photo_dir", "label": "Photo Folder", "type": "folder", "default": "",
+     "help": "Videos and edit files in the folder are skipped automatically."},
+    {"key": "include_subfolders", "label": "Include Subfolders", "type": "toggle", "default": true},
+    {"key": "orientation", "label": "Display Photos", "type": "select", "default": "both",
+     "options": [{"value": "both", "label": "Both"}, {"value": "landscape", "label": "Landscape"}, {"value": "portrait", "label": "Portrait"}]},
+    {"key": "transition", "label": "Transition Style", "type": "select", "default": "pullback",
+     "options": [{"value": "pullback", "label": "Pull back"}, {"value": "kenburns", "label": "Ken Burns"}, {"value": "fade", "label": "Fade"}, {"value": "cut", "label": "Cut"}, {"value": "drift", "label": "Drift"}, {"value": "random", "label": "Random"}]},
+    {"key": "interval_sec", "label": "Slide Interval (seconds)", "type": "number", "default": 10, "min": 3, "max": 300, "step": 1},
+    {"key": "shuffle", "label": "Shuffle Order", "type": "toggle", "default": true},
+    {"key": "overlay", "label": "Music Overlay", "type": "select", "default": "whisper",
+     "options": [{"value": "whisper", "label": "Corner Whisper Pill"}, {"value": "caption", "label": "Gallery Caption"}, {"value": "autopeek", "label": "Auto-Peek"}]}
+  ]
+}

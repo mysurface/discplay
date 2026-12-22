@@ -1,0 +1,157 @@
+/* Photo Slideshow theme - Chanelle Moon's "DiscPlay · Photo Slideshow Theme" design.
+   Photos are the hero, edge to edge. The music overlay lives only in the bottom-right corner. */
+html[data-theme="slideshow"],
+html[data-theme="slideshow"] body { background: #09090b; overflow: hidden; }
+
+.ss-root {
+  position: absolute; inset: 0; overflow: hidden;
+  background: #09090b;
+  font-family: "Segoe UI", "Inter", system-ui, -apple-system, sans-serif;
+  color: #fff;
+  user-select: none;
+}
+
+.ss-layer {
+  position: absolute; inset: 0; overflow: hidden; background: #09090b;
+  opacity: 0;
+}
+.ss-layer.is-visible { opacity: 1; }
+.ss-layer.ss-fade-in { animation: ssFadeIn var(--ss-fade, 1.2s) ease-in-out both; }
+
+.ss-bg {
+  position: absolute; inset: -80px;
+  background-position: center; background-size: cover; background-repeat: no-repeat;
+  filter: blur(64px) brightness(0.48) saturate(1.18);
+  transform: scale(1.15);
+  display: none;
+}
+.ss-vignette {
+  position: absolute; inset: 0; display: none;
+  background: radial-gradient(ellipse at 50% 50%, rgba(0,0,0,0) 40%, rgba(0,0,0,0.38) 100%);
+}
+.ss-motion { position: absolute; inset: 0; will-change: transform; transform-origin: 50% 50%; }
+.ss-photo {
+  position: absolute; inset: 0;
+  width: 100%; height: 100%;
+  object-fit: cover; object-position: center;
+  display: block;
+}
+
+/* portrait: whole photo, full height with a 28px margin, over a blurred copy of itself */
+.ss-layer.is-portrait .ss-bg,
+.ss-layer.is-portrait .ss-vignette { display: block; }
+.ss-layer.is-portrait .ss-motion { display: flex; align-items: center; justify-content: center; }
+.ss-layer.is-portrait .ss-photo {
+  position: relative; inset: auto;
+  width: auto; height: calc(100% - 56px); max-width: calc(100% - 56px);
+  object-fit: contain;
+  box-shadow: 0 18px 60px rgba(0,0,0,0.45), 0 0 0 1px rgba(255,255,255,0.08);
+}
+
+.ss-motion.m-pullback { animation: ssPull var(--ss-dur, 11.5s) cubic-bezier(0.22, 0.61, 0.36, 1) forwards; }
+.ss-motion.m-kenburns { animation: ssKen var(--ss-dur, 11.5s) cubic-bezier(0.25, 0.46, 0.45, 0.94) forwards; }
+.ss-motion.m-drift { animation: ssDrift var(--ss-dur, 11.5s) linear forwards; }
+
+@keyframes ssPull { from { transform: scale(1.08); } to { transform: scale(1.0); } }
+@keyframes ssKen { from { transform: scale(1.0) translate(0%, 0%); } to { transform: scale(1.09) translate(-1.6%, -1.0%); } }
+@keyframes ssDrift { from { transform: scale(1.06) translateX(2.2%); } to { transform: scale(1.06) translateX(-2.2%); } }
+@keyframes ssFadeIn { from { opacity: 0; } to { opacity: 1; } }
+@keyframes ssPulse { 0%, 100% { opacity: 0.45; transform: scale(0.85); } 50% { opacity: 1; transform: scale(1.15); } }
+@keyframes ssShimmer { 0% { background-position: -60px 0; } 100% { background-position: 60px 0; } }
+
+.ss-bottomfade {
+  position: absolute; left: 0; right: 0; bottom: 0; height: 44px; z-index: 15; pointer-events: none;
+  background: linear-gradient(to top, rgba(0,0,0,0.16), rgba(0,0,0,0));
+}
+
+/* quiet centred note (no folder chosen / no photos) */
+.ss-note {
+  position: absolute; inset: 0; z-index: 20;
+  display: none; align-items: center; justify-content: center;
+  text-align: center; padding: 0 12vw;
+  font-size: 15px; font-weight: 400; letter-spacing: 0.2px;
+  color: rgba(255,255,255,0.42);
+  pointer-events: none;
+}
+.ss-root.is-empty .ss-note { display: flex; }
+
+/* ---------------- music overlay ---------------- */
+.ss-ov { position: absolute; inset: 0; z-index: 30; pointer-events: none; }
+.ss-ellipsis { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.ss-pill {
+  position: absolute; right: 28px; bottom: 76px;
+  width: 290px; max-width: 290px; box-sizing: border-box;
+  padding: 8px 12px; border-radius: 14px;
+  display: flex; align-items: center; gap: 10px;
+  background: rgba(14, 16, 20, 0.48);
+  -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px);
+  border: 1px solid rgba(255,255,255,0.14);
+  box-shadow: 0 6px 20px rgba(0,0,0,0.18);
+  opacity: 1;
+  transition: opacity 900ms ease;
+  pointer-events: auto;
+}
+.ss-cover {
+  position: relative; width: 40px; height: 40px; border-radius: 6px; overflow: hidden; flex: 0 0 auto;
+  box-shadow: 0 0 0 1px rgba(255,255,255,0.12);
+  background: rgba(255,255,255,0.08);
+}
+.ss-cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block;
+  opacity: 1; transition: opacity 500ms ease; }
+.ss-cover .ss-shimmer {
+  position: absolute; inset: 0; display: none;
+  background: linear-gradient(110deg, rgba(255,255,255,0.06) 20%, rgba(255,255,255,0.28) 50%, rgba(255,255,255,0.06) 80%);
+  background-size: 120px 100%;
+  animation: ssShimmer 1.1s linear infinite;
+}
+.ss-meta { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 auto; }
+.ss-line1 { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.ss-dot {
+  display: inline-block; width: 5px; height: 5px; border-radius: 50%; flex: 0 0 auto;
+  background: #8FD6A8; box-shadow: 0 0 6px #8FD6A8;
+  animation: ssPulse 2.4s ease-in-out infinite;
+}
+.ss-title { font-size: 12.5px; font-weight: 500; color: rgba(255,255,255,0.95); letter-spacing: 0.1px; min-width: 0; }
+.ss-artist { font-size: 11px; color: rgba(255,255,255,0.62); padding-left: 11px; }
+.ss-viz { display: flex; align-items: flex-end; gap: 2px; height: 12px; flex: 0 0 auto; }
+.ss-viz i {
+  display: block; width: 1.5px; height: 12px; border-radius: 1px; background: #fff;
+  transform-origin: 50% 100%; transform: scaleY(0.08); opacity: 0.65;
+  transition: transform 90ms linear, opacity 400ms ease;
+}
+
+/* listening states */
+.ss-ov.is-identifying .ss-dot { background: #F2C46B; box-shadow: 0 0 6px #F2C46B; animation-duration: 0.8s; }
+.ss-ov.is-identifying .ss-cover img, .ss-ov.is-off .ss-cover img { opacity: 0; }
+.ss-ov.is-identifying .ss-shimmer, .ss-ov.is-off .ss-shimmer { display: block; }
+.ss-ov.is-off .ss-shimmer { animation: none; background: rgba(255,255,255,0.06); }
+.ss-ov.is-off .ss-dot { background: rgba(255,255,255,0.3); box-shadow: none; animation: none; }
+.ss-ov.is-off .ss-viz i { opacity: 0.3; transform: scaleY(0.08) !important; }
+
+/* Gallery Caption: no box, feathered scrim, editorial type */
+.ss-scrim {
+  position: absolute; right: 0; bottom: 0; width: 760px; height: 300px; display: none;
+  background: radial-gradient(ellipse at 100% 100%, rgba(0,0,0,0.46) 0%, rgba(0,0,0,0.26) 38%, rgba(0,0,0,0) 72%);
+}
+.ss-ov.ov-caption .ss-scrim { display: block; }
+.ss-ov.ov-caption .ss-pill {
+  right: 40px; bottom: 84px; width: auto; max-width: 520px;
+  padding: 0; border-radius: 0; gap: 12px;
+  background: none; border: 0; box-shadow: none;
+  -webkit-backdrop-filter: none; backdrop-filter: none;
+}
+.ss-ov.ov-caption .ss-cover { width: 34px; height: 34px; }
+.ss-ov.ov-caption .ss-meta { gap: 3px; max-width: 380px; }
+.ss-ov.ov-caption .ss-line1 { gap: 7px; }
+.ss-ov.ov-caption .ss-title { font-size: 14px; letter-spacing: 0.2px; color: rgba(255,255,255,0.96);
+  text-shadow: 0 1px 3px rgba(0,0,0,0.75), 0 0 10px rgba(0,0,0,0.35); }
+.ss-ov.ov-caption .ss-artist { font-size: 12px; color: rgba(255,255,255,0.74); padding-left: 12px;
+  text-shadow: 0 1px 3px rgba(0,0,0,0.75), 0 0 10px rgba(0,0,0,0.35); }
+.ss-ov.ov-caption .ss-viz { height: 9px; }
+.ss-ov.ov-caption .ss-viz i { height: 9px; }
+
+/* Auto-Peek: whisper pill shows for ~8 s after the song/album changes, then fades away */
+.ss-ov.ov-autopeek .ss-pill { opacity: 0; pointer-events: none; }
+.ss-ov.ov-autopeek.is-peek .ss-pill { opacity: 1; pointer-events: auto; }
+.ss-ov.ov-autopeek .ss-hot { position: absolute; right: 0; bottom: 48px; width: 340px; height: 130px; pointer-events: auto; }

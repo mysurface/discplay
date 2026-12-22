@@ -30,6 +30,9 @@ import webview  # noqa: E402
 
 from audio import AudioEngine  # noqa: E402
 from recognizer import AUDIOTAG_TAKE_S, identify  # noqa: E402
+import manual_album_dialog  # noqa: E402
+import theme_settings_dialog  # noqa: E402
+import local_media  # noqa: E402
 
 BASE_DIR = Path(__file__).resolve().parent
 UI_FILE = BASE_DIR / "ui" / "index.html"
@@ -117,7 +120,7 @@ def installed_themes() -> list[dict[str, str]]:
 
 
 # Theme order in the picker and the tray, and the default theme first.
-THEME_ORDER = ("bento", "broadway", "flipclock")
+THEME_ORDER = ("bento", "broadway", "flipclock", "soundburger", "slideshow")
 
 
 def _theme_sort_key(folder: Path) -> tuple[int, str]:
@@ -390,6 +393,12 @@ class Api:
         self._history_lock = threading.Lock()
         self._recent: list[dict[str, Any]] = load_recent_history()
         self._last_logged: dict[str, Any] | None = None
+        # Manual album (tray "Set Album (Manual)..."): locks the shown album and pauses Auto-Identify
+        self._manual: dict[str, Any] | None = None
+        # Theme Settings (declarative per-theme config; tray "Theme Settings…")
+        self.theme_config_rev = 0  # bumped when theme settings are saved
+        self._media: local_media.MediaServer | None = None
+        self._media_lock = threading.Lock()
 
     def bind(self, window: webview.Window) -> None:
         self._window = window
@@ -428,11 +437,139 @@ class Api:
         return res
 
     def set_auto_identify(self, enabled: bool) -> dict[str, Any]:
+        if enabled and self.manual_album_active():
+            # turning Auto-Identify back on releases the manual album lock
+            self.clear_manual_album(resume_auto=False)
         self._auto = bool(enabled)
         return {"ok": True, "auto": self._auto}
 
+    # ---------- manual album (tray) ----------
+    def manual_album_active(self) -> bool:
+        with self._lock:
+            return self._manual is not None
+
+    def _manual_track_locked(self) -> dict[str, Any]:
+        """Build the display dict for the manual album (album-only, no track title). Caller holds _lock."""
+        m = self._manual or {}
+        album = str(m.get("album") or "")
+        return {
+            "ok": True,
+            "matched": True,
+            "title": album,
+            "artist": str(m.get("artist") or ""),
+            "album": "",
+            "year": str(m.get("year") or ""),
+            "genre": str(m.get("genre") or ""),
+            "artwork_url": str(m.get("artwork_url") or ""),
+            "artwork": m.get("artwork") or "",
+            "key": "",
+            "match_source": "manual",
+            "manual": True,
+            "offset_s": None,
+            "duration_s": None,
+        }
+
+    def set_manual_album(self, details: dict[str, Any]) -> dict[str, Any]:
+        """Lock a looked-up album on screen: pause Auto-Identify, keep listening/visuals running."""
+        with self._lock:
+            self._manual = dict(details)
+            self._auto = False
+            self._identify_token += 1  # a Shazam result still on its way is ignored
+            self._identifying = False
+            self._track = self._manual_track_locked()
+            self._no_match = False
+            self._status = "Manual"
+            self._next_check_at = None
+            self._error_retry_at = None
+            track = dict(self._track)
+        self._record_detected(track)
+        log(f"manual album set: {_track_label(track)} source={details.get('source')}")
+        return {"ok": True}
+
+    def clear_manual_album(self, resume_auto: bool = True) -> dict[str, Any]:
+        with self._lock:
+            if self._manual is None:
+                return {"ok": True, "cleared": False}
+            self._manual = None
+            if self._track and self._track.get("manual"):
+                self._track = None
+            if resume_auto:
+                self._auto = True
+            self._reset_auto_state()
+            self._status = "Listening" if self.audio.listening else "Idle"
+        log(f"manual album cleared; auto-identify={'on' if self._auto else 'off'}")
+        return {"ok": True, "cleared": True}
+
+    def open_manual_album_dialog(self) -> None:
+        manual_album_dialog.open_dialog(self, log)
+
+    # ---------- theme settings + local photos (generic for any theme pack) ----------
+    def active_theme_id(self) -> str | None:
+        themes = installed_themes()
+        if self.theme and any(t["id"] == self.theme for t in themes):
+            return self.theme
+        return default_theme_id(themes)
+
+    def get_theme_config(self, theme_id: str | None = None) -> dict[str, Any]:
+        tid = str(theme_id or self.active_theme_id() or "")
+        if not any(t["id"] == tid for t in installed_themes()):
+            return {"ok": False, "config": {}, "schema": []}
+        label, schema = theme_settings_dialog.load_schema(BASE_DIR, tid)
+        return {
+            "ok": True, "theme": tid, "label": label, "schema": schema,
+            "config": theme_settings_dialog.get_config(BASE_DIR, tid), "rev": self.theme_config_rev,
+        }
+
+    def on_theme_config_saved(self, theme_id: str, cfg: dict[str, Any]) -> None:
+        self.theme_config_rev += 1  # the UI re-reads the config on its next get_state poll
+        safe = {k: v for k, v in cfg.items()}
+        log(f"theme settings saved: {theme_id} {safe}")
+
+    def open_theme_settings_dialog(self) -> None:
+        tid = self.active_theme_id()
+        if tid and theme_settings_dialog.has_settings(BASE_DIR, tid):
+            theme_settings_dialog.open_dialog(BASE_DIR, tid, self.on_theme_config_saved, log)
+
+    def _media_server(self) -> local_media.MediaServer:
+        with self._media_lock:
+            if self._media is None:
+                self._media = local_media.MediaServer(log)
+                self._media.start()
+            return self._media
+
+    def list_theme_images(self, folder: str = "", recursive: bool = True, orientation: str = "both") -> dict[str, Any]:
+        """Readable photos in a local folder, served through the locked-down localhost image server.
+
+        Videos, sidecars, hidden and unreadable files are ignored. Never raises to the UI.
+        """
+        try:
+            if isinstance(recursive, str):
+                recursive = recursive.strip().lower() not in {"false", "0", "no", ""}
+            scan = local_media.scan_images(str(folder or ""), bool(recursive))
+            if not scan["ok"]:
+                return {"ok": False, "items": [], "total_images": 0, "ignored_count": 0, "reason": scan["error"]}
+            images = scan["images"]
+            chosen = local_media.filter_orientation(images, str(orientation or "both"))
+            srv = self._media_server()
+            ids = srv.register([i["path"] for i in chosen])
+            items = [
+                {"url": srv.url(iid), "width": i["width"], "height": i["height"],
+                 "orientation": i["orientation"], "name": i["name"]}
+                for iid, i in zip(ids, chosen)
+            ]
+            ignored = sum(scan["ignored"].values())
+            log(f"theme images: {folder!r} recursive={bool(recursive)} orientation={orientation} "
+                f"photos={len(images)} shown={len(items)} ignored={ignored} {scan['ignored']}")
+            return {"ok": True, "items": items, "total_images": len(images), "ignored_count": ignored,
+                    "ignored": scan["ignored"]}
+        except Exception:
+            log("list_theme_images failed: " + traceback.format_exc())
+            return {"ok": False, "items": [], "total_images": 0, "ignored_count": 0}
+
     # ---------- identification ----------
     def identify_now(self, kind: str = "manual") -> dict[str, Any]:
+        if self.manual_album_active():
+            return {"ok": False, "error": "Manual album is set. Clear it to identify by audio."}
         if not self.audio.listening:
             return {"ok": False, "error": "Not listening. Press Listen first."}
         with self._lock:
@@ -565,6 +702,9 @@ class Api:
 
     def _apply_identify_result(self, result: dict[str, Any], kind: str, started: float, finished: float) -> None:
         with self._lock:
+            if self._manual is not None:
+                log(f"identify result kind={kind} ignored (manual album is set)")
+                return
             prev = self._track
             if result.get("matched"):
                 self._record_detected(result)
@@ -858,6 +998,7 @@ class Api:
                 "mode_rev": self.mode_rev,
                 "theme": self.theme,
                 "theme_rev": self.theme_rev,
+                "theme_config_rev": self.theme_config_rev,
             }
 
     def get_spectrum(self) -> dict[str, Any]:
@@ -1041,8 +1182,11 @@ class Tray:
         items.Clear()
         listening = api.audio.listening
         items.Add(self._item("Stop Listening" if listening else "Listen", self._toggle_listen))
-        items.Add(self._item("Identify Now", self._identify, enabled=listening and not api._identifying))
+        items.Add(self._item("Identify Now", self._identify, enabled=listening and not api._identifying and not api.manual_album_active()))
         items.Add(self._item("Auto-Identify", self._toggle_auto, checked=api._auto))
+        items.Add(self._item("Set Album (Manual)…", self._open_manual_dialog))
+        if api.manual_album_active():
+            items.Add(self._item("Clear Manual Album (Resume Auto-ID)", api.clear_manual_album))
 
         dev_menu = self._item("Input Device")
         try:
@@ -1069,6 +1213,9 @@ class Tray:
                 self._item(t["label"], lambda chosen=tid: self._choose_theme(chosen), checked=(tid == active_theme))
             )
         items.Add(theme_menu)
+        settings_label = self._theme_settings_label()
+        if settings_label:
+            items.Add(self._item(settings_label, self._open_theme_settings))
 
         recent_menu = self._item("Recent Tracks")
         recent = api.recent_tracks()
@@ -1114,9 +1261,12 @@ class Tray:
         listening = api.audio.listening
         entries: list[tuple] = [
             ("Stop Listening" if listening else "Listen", self._toggle_listen, None, True, None),
-            ("Identify Now", self._identify, None, listening and not api._identifying, None),
+            ("Identify Now", self._identify, None, listening and not api._identifying and not api.manual_album_active(), None),
             ("Auto-Identify", self._toggle_auto, bool(api._auto), True, None),
+            ("Set Album (Manual)…", self._open_manual_dialog, None, True, None),
         ]
+        if api.manual_album_active():
+            entries.append(("Clear Manual Album (Resume Auto-ID)", api.clear_manual_album, None, True, None))
         try:
             devices = api.audio.list_devices()
         except Exception:
@@ -1140,6 +1290,9 @@ class Tray:
                 for t in themes
             ]
         entries.append(("Theme", None, None, True, theme_sub))
+        settings_label = self._theme_settings_label()
+        if settings_label:
+            entries.append((settings_label, self._open_theme_settings, None, True, None))
         recent = api.recent_tracks()
         if not recent:
             recent_sub: list[tuple] = [("No tracks yet", None, None, False, None)]
@@ -1318,6 +1471,23 @@ class Tray:
 
     def _identify(self) -> None:
         self.api.identify_now()
+
+    def _theme_settings_label(self) -> str | None:
+        """'Theme Settings…' when the active theme declares settings, otherwise None (hidden)."""
+        try:
+            tid = self.api.active_theme_id()
+            if not tid:
+                return None
+            label, schema = theme_settings_dialog.load_schema(BASE_DIR, tid)
+            return "Theme Settings…" if schema else None
+        except Exception:
+            return None
+
+    def _open_theme_settings(self) -> None:
+        self.api.open_theme_settings_dialog()
+
+    def _open_manual_dialog(self) -> None:
+        self.api.open_manual_album_dialog()
 
     def _toggle_auto(self) -> None:
         self.api.set_auto_identify(not self.api._auto)

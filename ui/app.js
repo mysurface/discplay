@@ -33,6 +33,8 @@
 
   let appMode = "window";
   let seenThemeRev = null;
+  let seenConfigRev = null;
+  let configTheme = "";
   let chromeHideTimer = null;
 
   function chromeMode() {
@@ -191,6 +193,7 @@
     }
 
     pack = next;
+    await pushThemeConfig();
     placeControls(meta);
     rememberTheme(meta);
     reportTheme();
@@ -198,6 +201,26 @@
       try { pack.render(live.state); } catch (e) { console.error(e); }
     }
   }
+
+  async function pushThemeConfig() {
+    if (!api || !pack || !theme || !api.get_theme_config) return;
+    const target = pack;
+    try {
+      const res = await api.get_theme_config(theme);
+      if (target !== pack || !res || !res.ok) return;
+      const cfg = res.config || {};
+      configTheme = theme;
+      window.DISCPLAY_THEME_CONFIG = cfg;
+      if (typeof target.onConfig === "function") target.onConfig(cfg);
+    } catch (e) { /* window closing */ }
+  }
+
+  // Theme Settings saved from the tray dialog: Python bumps theme_config_rev, the pack gets the new config live.
+  window.setThemeConfig = function (cfg) {
+    if (pack && typeof pack.onConfig === "function") {
+      try { pack.onConfig(cfg || {}); } catch (e) { console.error(e); }
+    }
+  };
 
   function applyMode(mode) {
     appMode = mode === "desktop" ? "desktop" : "window";
@@ -215,6 +238,13 @@
         seenThemeRev = st.theme_rev;
         await refreshThemes();
         if (st.theme && st.theme !== theme) await applyTheme(st.theme);
+      }
+    }
+    if (typeof st.theme_config_rev === "number") {
+      if (seenConfigRev === null) seenConfigRev = st.theme_config_rev;
+      else if (st.theme_config_rev !== seenConfigRev) {
+        seenConfigRev = st.theme_config_rev;
+        await pushThemeConfig();
       }
     }
     if (st.device_id != null && els.device && els.device.options.length &&
