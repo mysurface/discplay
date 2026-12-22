@@ -1,0 +1,112 @@
+/* Sound Burger pack (AT-SB727 Yellow). Loaded only while this theme is active.
+   Layout, palette and mechanics follow Chanelle Moon's "DiscPlay · Sound Burger Theme"
+   concept (revised to real AT-SB727 proportions): a flat-lay yellow Sound Burger
+   clamped over the centre of a big 12-inch LP on a warm dark walnut desk.
+   The left 25% stays quiet for desktop icons, and there is no History column.
+   Everything is drawn in one 1600 x 900 SVG, so it scales with the 16:9 stage.
+   The host hides the title bar (html[data-chrome="autohide"]). This file colours it. */
+
+html[data-theme="soundburger"],
+html[data-theme="soundburger"] body { background: #1B1918; }
+
+.sb-viewport {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background: #1B1918;
+}
+
+/* Locked 16:9 stage, "contain" in the viewport. */
+.sb-stage {
+  position: relative;
+  flex: none;
+  width: min(100vw, 177.7778vh);
+  height: min(100vh, 56.25vw);
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  background-color: #1B1918;
+}
+
+.sb-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  font-family: "Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif;
+}
+
+.sb-svg text { user-select: none; }
+.sb-mono { font-family: Consolas, "Cascadia Mono", "Segoe UI Mono", monospace; }
+
+/* LCD text block (song / artist) lives in a foreignObject so long titles wrap. */
+.sb-meta {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  font-family: "Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif;
+  color: #DDF5E8;
+}
+.sb-kicker {
+  font-size: 9px;
+  line-height: 12px;
+  letter-spacing: 1.8px;
+  color: #8FB8A4;
+  margin-bottom: 2px;
+  white-space: nowrap;
+}
+.sb-song {
+  font-size: 17px;
+  line-height: 1.18;
+  font-weight: 600;
+  color: #DDF5E8;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.sb-artist {
+  margin-top: 3px;
+  font-size: 12.5px;
+  line-height: 1.2;
+  color: #8FE3B8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sb-meta.is-small .sb-song { font-size: 14px; }
+.sb-meta.is-idle .sb-song { color: #B9DCCB; font-weight: 500; }
+.sb-meta.is-idle .sb-artist { color: #8FB8A4; }
+
+/* title bar, shown on hover in window mode (walnut desk + Sound Burger yellow) */
+html[data-theme="soundburger"] .titlebar {
+  --ink: #F3EBDD;
+  --ink-dim: #B9AC9C;
+  --accent: #F2C230;
+  --accent-soft: #A87C0C;
+  --line: rgba(242, 194, 48, 0.18);
+  background: linear-gradient(180deg, rgba(34, 30, 27, 0.96), rgba(27, 25, 24, 0.88));
+  backdrop-filter: blur(8px);
+}
+html[data-theme="soundburger"] .brand-mark { color: #F2C230; }
+html[data-theme="soundburger"] .brand-name { letter-spacing: 0.2em; }
+html[data-theme="soundburger"] .win-btn:hover { background: rgba(242, 194, 48, 0.14); color: #F3EBDD; }
+html[data-theme="soundburger"] .win-close:hover { background: #b5482f; color: #fff; }
+html[data-theme="soundburger"] #slot-chrome .controls { flex-wrap: nowrap; gap: 8px; }
+html[data-theme="soundburger"] #slot-chrome .btn { padding: 4px 12px; font-size: 12px; border-radius: 4px; }
+html[data-theme="soundburger"] #slot-chrome .btn-primary { color: #2A2106; }
+html[data-theme="soundburger"] #slot-chrome .btn-primary.is-on { color: var(--accent); }
+html[data-theme="soundburger"] #slot-chrome .select,
+html[data-theme="soundburger"] .theme-pick .select {
+  padding: 3px 6px;
+  font-size: 12px;
+  background: #14110F;
+  color: #F3EBDD;
+  border-color: rgba(242, 194, 48, 0.22);
+  border-radius: 4px;
+}
+html[data-theme="soundburger"] .select option { background: #1B1918; color: #F3EBDD; }
+html[data-theme="soundburger"] #slot-chrome #device { max-width: 220px; }
+html[data-theme="soundburger"] .toggle input { accent-color: #F2C230; }

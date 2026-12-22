@@ -1,0 +1,6 @@
+{
+  "id": "soundburger",
+  "label": "Sound Burger",
+  "chrome": "autohide",
+  "controls": "chrome"
+}

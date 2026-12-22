@@ -358,7 +358,8 @@
 
   function render(state) {
     if (!root || !state) return;
-    setText(".js-status", state.status || "");
+    const rawStatus = String(state.status || "");
+    setText(".js-status", /^error\b|failed|rate.?limit|https?:|exception|timeout|traceback/i.test(rawStatus) ? "" : rawStatus);
     if (state.no_match && !state.track) showNoMatch();
     else if (state.track) showTrack(state.track);
     else if (shownTrackKey === "__nomatch__") showStandby();

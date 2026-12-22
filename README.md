@@ -1,6 +1,10 @@
 # DiscPlay
 
-Version 0.4.0 (`VERSION`). Frameless Windows "now playing" display: listens to an input device, identifies the song with Shazam, takes the artist and title from Apple, and draws a live audio visualizer. Personal use.
+Version 0.5.0 (`VERSION`). Frameless Windows "now playing" display: listens to an input device, identifies the song with Shazam, takes the artist and title from Apple, and draws a live audio visualizer. Personal use.
+
+## 0.5.0
+
+Added the Sound Burger (yellow) and Flip Clock (Midnight Olive) themes, a tray Recent Tracks copy submenu (last 10) backed by `cache/history.json` plus an append-only `cache/play_history.log`, and suppressed raw backend error text from appearing on any visualization screen (errors remain in `cache/discplay.log`).
 
 ## 0.4.0
 
@@ -30,7 +34,7 @@ Debug (right-click > Inspect in the window): `.\.venv\Scripts\python.exe main.py
 
 ## Use
 
-- The tray icon sits on the taskbar. Click it for Listen, Identify Now, Auto-Identify, input device, theme (MiniDisc Bento or Broadway Big Display), Window Mode, and Exit.
+- The tray icon sits on the taskbar. Click it for Listen, Identify Now, Auto-Identify, input device, theme (MiniDisc Bento, Broadway Big Display, Flip Clock, or Sound Burger), Recent Tracks, Window Mode, and Exit.
 - Pick an input device (default marked `*`). A microphone hears the room. **Stereo Mix (Realtek)** hears what the PC itself plays.
 - Listening starts on launch in desktop mode. **Auto-Identify** is on by default. It identifies when a track starts, from the gap between songs or from the recognised duration, and retries a miss a few times.
 - Shazam hears the clip. Apple does not. After a match, the artist and title come from the free iTunes lookup. The storefront is the recording's own ISRC country, so a Japanese, Hong Kong, US, UK, or Brazilian release keeps that catalog's script. Nothing picks one country for every album.
@@ -43,7 +47,7 @@ Debug (right-click > Inspect in the window): `.\.venv\Scripts\python.exe main.py
 - `audio.py` - sounddevice capture into a 20 s ring buffer, 32-band smoothed spectrum, waveform, RMS. Shazam uses the last 6–10 s. AudioTag uses the last 15 s.
 - `recognizer.py` - WAV encoding, ShazamIO recognition, iTunes names and 600x600 art, AudioTag fallback. Art is cached in `cache/` and returned as a base64 data URL.
 - `ui/` - the host page (`index.html`, `styles.css`, `app.js`). It draws the title bar and the Listen controls, polls playback, and loads one theme pack.
-- `ui/themes/<id>/` - a theme pack: `theme.json`, `theme.css`, `theme.js`. The tray lists a pack only when that folder is installed, and its script runs only while it is the active theme. `bento` is MiniDisc Bento, the default. `broadway` is the Broadway Big Display street billboard. The order is set by `THEME_ORDER` in `main.py`. Add a pack by adding another folder; the host has no copy of it.
+- `ui/themes/<id>/` - a theme pack: `theme.json`, `theme.css`, `theme.js`. The tray lists a pack only when that folder is installed, and its script runs only while it is the active theme. `bento` is MiniDisc Bento (default), `broadway` is Broadway Big Display, `flipclock` is Flip Clock, and `soundburger` is Sound Burger. The order is set by `THEME_ORDER` in `main.py`. Add a pack by adding another folder; the host has no copy of it.
 
 ## Setup (already done)
 

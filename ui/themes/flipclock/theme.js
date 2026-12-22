@@ -679,11 +679,7 @@
   function render(state) {
     if (!root || !state) return;
     const status = q(".js-status");
-    if (status) {
-      const s = String(state.status || "");
-      // The state line already says the basics; only show extra host messages.
-      status.textContent = /^(matched|idle|listening|no match|identifying\.{0,3}|identifying\u2026)$/i.test(s.trim()) ? "" : s;
-    }
+    if (status) status.textContent = "";
     if (state.no_match && !state.track) showNoMatch(true);
     else if (state.track) showTrack(state.track);
     else if (shownKey === "__nomatch__") showStandby(true);
