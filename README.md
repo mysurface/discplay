@@ -1,10 +1,15 @@
 # DiscPlay
 
-Version 0.3.0 (`VERSION`). Frameless Windows "now playing" display: listens to an input device, identifies the song with Shazam, takes the artist and title from Apple, and draws a live audio visualizer. Personal use.
+Version 0.4.0 (`VERSION`). Frameless Windows "now playing" display: listens to an input device, identifies the song with Shazam, takes the artist and title from Apple, and draws a live audio visualizer. Personal use.
+
+## 0.4.0
+
+MiniDisc Bento (dark slate theme with CRT monitor, live dot-matrix EQ, phosphor oscilloscope, and cached History playlist) replaces the original Hi-Fi theme. The themes, in picker and tray order, are 1. MiniDisc Bento (default) and 2. Broadway Big Display. A saved Hi-Fi choice falls back to MiniDisc Bento.
 
 ## 0.3.0
 
 Themes are packs. Broadway and Hi-Fi each have their own page, stylesheet, and script in `ui/themes/<id>/`. The player loads that script only while the pack is the active theme, and the tray lists a theme only when its folder is installed. The two current themes look the same as in 0.2.0: Broadway is the street billboard with the auto-hiding bar, and Hi-Fi is the original layout.
+
 
 ## 0.2.0
 
@@ -25,7 +30,7 @@ Debug (right-click > Inspect in the window): `.\.venv\Scripts\python.exe main.py
 
 ## Use
 
-- The tray icon sits on the taskbar. Click it for Listen, Identify Now, Auto-Identify, input device, theme, Window Mode, and Exit.
+- The tray icon sits on the taskbar. Click it for Listen, Identify Now, Auto-Identify, input device, theme (MiniDisc Bento or Broadway Big Display), Window Mode, and Exit.
 - Pick an input device (default marked `*`). A microphone hears the room. **Stereo Mix (Realtek)** hears what the PC itself plays.
 - Listening starts on launch in desktop mode. **Auto-Identify** is on by default. It identifies when a track starts, from the gap between songs or from the recognised duration, and retries a miss a few times.
 - Shazam hears the clip. Apple does not. After a match, the artist and title come from the free iTunes lookup. The storefront is the recording's own ISRC country, so a Japanese, Hong Kong, US, UK, or Brazilian release keeps that catalog's script. Nothing picks one country for every album.
@@ -38,7 +43,7 @@ Debug (right-click > Inspect in the window): `.\.venv\Scripts\python.exe main.py
 - `audio.py` - sounddevice capture into a 20 s ring buffer, 32-band smoothed spectrum, waveform, RMS. Shazam uses the last 6–10 s. AudioTag uses the last 15 s.
 - `recognizer.py` - WAV encoding, ShazamIO recognition, iTunes names and 600x600 art, AudioTag fallback. Art is cached in `cache/` and returned as a base64 data URL.
 - `ui/` - the host page (`index.html`, `styles.css`, `app.js`). It draws the title bar and the Listen controls, polls playback, and loads one theme pack.
-- `ui/themes/<id>/` - a theme pack: `theme.json`, `theme.css`, `theme.js`. The tray lists a pack only when that folder is installed, and its script runs only while it is the active theme. `broadway` is the street billboard. `hifi` is the original layout. Add a pack by adding another folder; the host has no copy of it.
+- `ui/themes/<id>/` - a theme pack: `theme.json`, `theme.css`, `theme.js`. The tray lists a pack only when that folder is installed, and its script runs only while it is the active theme. `bento` is MiniDisc Bento, the default. `broadway` is the Broadway Big Display street billboard. The order is set by `THEME_ORDER` in `main.py`. Add a pack by adding another folder; the host has no copy of it.
 
 ## Setup (already done)
 

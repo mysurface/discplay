@@ -84,7 +84,7 @@ def installed_themes() -> list[dict[str, str]]:
     found: list[dict[str, str]] = []
     if not root.is_dir():
         return found
-    for folder in sorted(root.iterdir(), key=lambda p: p.name.lower()):
+    for folder in sorted(root.iterdir(), key=_theme_sort_key):
         if not folder.is_dir() or not _THEME_ID.fullmatch(folder.name):
             continue
         meta_path = folder / "theme.json"
@@ -112,11 +112,26 @@ def installed_themes() -> list[dict[str, str]]:
     return found
 
 
+# Theme order in the picker and the tray, and the default theme first.
+THEME_ORDER = ("bento", "broadway")
+
+
+def _theme_sort_key(folder: Path) -> tuple[int, str]:
+    name = folder.name.lower()
+    rank = THEME_ORDER.index(name) if name in THEME_ORDER else len(THEME_ORDER)
+    return (rank, name)
+
+
 def default_theme_id(themes: list[dict[str, str]] | None = None) -> str | None:
+    """MiniDisc Bento when it is installed, otherwise the first listed theme.
+
+    A saved theme that is no longer installed (for example the removed Hi-Fi
+    pack) is not in the list, so the UI falls back to this default.
+    """
     themes = installed_themes() if themes is None else themes
     for theme in themes:
-        if theme["id"] == "broadway":
-            return "broadway"
+        if theme["id"] == THEME_ORDER[0]:
+            return theme["id"]
     return themes[0]["id"] if themes else None
 
 
