@@ -87,6 +87,54 @@ Restart DiscPlay after saving `.dev.var`. Never share or commit `.dev.var` (it i
 
 ---
 
+## FAQ
+
+### 1. DiscPlay.exe fails on startup with Failed to resolve Python.Runtime.Loader.Initialize (Python.Runtime.dll)
+
+When you download a .zip from GitHub and extract it with Windows Explorer, Windows stamps a **Mark of the Web** security flag onto the extracted .dll files, and .NET refuses to load Python.Runtime.dll.
+
+**Fix:** Open PowerShell, unblock the unzipped folder (replace the path with your folder), and run DiscPlay.exe again:
+
+`powershell
+Get-ChildItem 'C:\path\to\discplay_v1.0.0' -Recurse | Unblock-File
+`
+
+*(Alternatively, right-click the downloaded discplay_v1.0.0.zip -> **Properties** -> check **Unblock** -> **OK**, then unzip again and run DiscPlay.exe.)*
+
+### 2. How do I make DiscPlay listen to PC audio (Spotify, YouTube, etc.) instead of a microphone?
+
+Enable Windows **Stereo Mix**, then select it in DiscPlay:
+
+1. Press Win + R, type mmsys.cpl, and press **Enter** to open the classic Windows Sound panel.
+2. Go to the **Recording** tab.
+3. Right-click an empty spot in the device list and check **Show Disabled Devices**.
+4. Right-click **Stereo Mix** and click **Enable**.
+   - Keep your regular microphone set as the **Default Device** so video/voice calls keep using your mic instead of echoing PC audio.
+5. Click **OK**, then **Exit DiscPlay** and launch it again so it refreshes the audio device list.
+6. In the DiscPlay tray menu, open **Input Device** and choose **Stereo Mix** under **MME**, **Windows DirectSound**, or **Windows WASAPI** (avoid **WDM-KS**).
+
+*Note: Stereo Mix works with your motherboard/Realtek speaker output (not separate USB or Bluetooth audio devices). To listen to a CD player, vinyl turntable, or room speakers again, simply switch **Input Device** back to your microphone.*
+
+### 3. Why did all my PC sound disappear after changing Input Device?
+
+Avoid choosing any **(Windows WDM-KS)** device in the Input Device menu. WDM-KS opens the audio hardware in exclusive low-level mode and can mute normal Windows playback.
+
+Switch back to an **MME**, **Windows DirectSound**, or **Windows WASAPI** device in the tray menu, then pause and replay (or restart) your music app.
+
+### 4. Songs aren't being recognized accurately through my webcam or desktop mic
+
+Windows turns on **Audio enhancements** (voice clarity / noise suppression) on many mics by default, which strips out music frequencies. Open **Windows Settings -> System -> Sound -> [Your Microphone]** and set **Audio enhancements** to **Off**.
+
+### 5. Why does Windows SmartScreen warn me on first launch?
+
+DiscPlay.exe is an unsigned open-source release. Click **More info** -> **Run anyway**, or run directly from source using Python (see below).
+
+### 6. How do I reset my settings or move DiscPlay to another folder?
+
+All settings and play history live inside the cache\ folder beside DiscPlay.exe. You can move the whole folder anywhere, or quit DiscPlay and delete cache\ to start fresh.
+
+---
+
 ## For Developers (Source & Release Build)
 
 Run from source:
