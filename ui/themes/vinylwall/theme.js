@@ -89,6 +89,7 @@
   let shuffleSeed = Math.floor(Math.random() * 1e9);
   let wallSig = "";
   let heroSig = "";
+  let heroArtSig = "";
   let raf = 0;
   const fpCache = new Map(); // url -> fingerprint promise
 
@@ -792,12 +793,13 @@
     let standKey = currentStandKey(collection);
     if (pickedKey && pickedForTrack === trackKey(t) && collection.some((c) => c.key === pickedKey)) standKey = pickedKey;
 
-    // a clicked sleeve shows its own cover on the stand
+    // a clicked sleeve shows its own cover on the stand; live tracks keep their own stable artwork URL
     let stand = null;
     if (standKey) stand = collection.find((c) => c.key === standKey) || null;
+    const picked = !!(stand && pickedKey && stand.key === pickedKey && pickedForTrack === trackKey(t));
     const liveArt = trackArt(t);
-    const standUrl = stand ? stand.url : liveArt;
-    const showTrack = !!t || (!!stand && pickedKey === stand.key);
+    const standUrl = picked ? stand.url : (liveArt || (stand ? stand.url : ""));
+    const showTrack = !!t || picked;
 
     // keep the currently playing / stand record off the back wall rack
     const standFp = stand && stand.fp ? stand.fp : null;
@@ -852,10 +854,10 @@
     const listening = !!st.listening;
     const picked = !!(stand && pickedKey && stand.key === pickedKey && pickedForTrack === trackKey(t));
     const empty = !showTrack || !standUrl;
-    const sig = [empty, standUrl, t ? trackKey(t) : "", listening, !!st.auto, !!st.identifying, picked, cfg.finish].join("|");
-    if (sig !== heroSig) {
-      const artChanged = heroSig.split("|")[1] !== String(standUrl);
-      heroSig = sig;
+    const artSig = empty ? ("EMPTY|" + cfg.finish) : ((picked ? ("P:" + standKey) : ("L:" + standUrl)) + "|" + cfg.finish);
+    if (artSig !== heroArtSig) {
+      const artChanged = heroArtSig !== "" && heroArtSig.split("|")[0] !== artSig.split("|")[0];
+      heroArtSig = artSig;
       clear(els.heroSleeve);
       if (empty) {
         blankSleeve(els.heroSleeve, HERO_X, HERO_Y, HERO_S);
@@ -873,6 +875,11 @@
         els.lpLabel.style.display = "";
         els.lpLabel.setAttribute("href", standUrl);
       }
+    }
+
+    const sig = [empty, standUrl, t ? trackKey(t) : "", listening, !!st.auto, !!st.identifying, picked, cfg.finish].join("|");
+    if (sig !== heroSig) {
+      heroSig = sig;
 
       const showText = !empty;
       [els.title, els.artist, els.dot, els.status].forEach((e) => { e.style.display = showText ? "" : "none"; });
@@ -952,7 +959,7 @@
     cfg = next;
     finish = FINISHES[cfg.finish];
     if (root) root.setAttribute("data-finish", cfg.finish);
-    if (finishChanged) buildScene();
+    if (finishChanged) { buildScene(); heroArtSig = ""; heroSig = ""; wallSig = ""; }
     update();
     await scanCache();
   }
@@ -983,7 +990,6 @@
       }
       update();
       raf = requestAnimationFrame(tick);
-      scheduleRescan();
       loadInitial();
     },
 
@@ -1015,6 +1021,7 @@
       if (prev.order !== cfg.order && cfg.order === "shuffle") shuffleSeed = Math.floor(Math.random() * 1e9);
       wallSig = "";
       heroSig = "";
+      heroArtSig = "";
       update();
       if (prev.cache_folder !== cfg.cache_folder) { cacheItems = []; scanCache(); }
     },
@@ -1029,7 +1036,7 @@
       if (root && root.parentNode) root.parentNode.removeChild(root);
       root = null; svg = null; stage = null;
       cacheItems = []; seen = []; lastState = null; lastTrackKey = null; pickedKey = null;
-      wallSig = ""; heroSig = "";
+      wallSig = ""; heroSig = ""; heroArtSig = "";
       for (const k in els) delete els[k];
     },
   };
