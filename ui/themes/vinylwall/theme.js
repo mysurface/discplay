@@ -81,6 +81,23 @@
   let scanSeq = 0;
   let rescanTimer = null;
   let seen = [];            // art URLs of tracks identified while this theme is open, newest first
+  const RECENT_KEY = "discplay.vinylwall.recent";
+  let recentNames = [];     // cached filenames played in this theme, newest first (persisted in localStorage)
+
+  function loadRecentNames() {
+    try {
+      const raw = localStorage.getItem(RECENT_KEY);
+      const arr = raw ? JSON.parse(raw) : [];
+      recentNames = Array.isArray(arr) ? arr.filter((x) => typeof x === "string").slice(0, 200) : [];
+    } catch (e) { recentNames = []; }
+  }
+
+  function recordRecentName(name) {
+    if (!name) return;
+    if (recentNames[0] === name) return;
+    recentNames = [name].concat(recentNames.filter((x) => x !== name)).slice(0, 200);
+    try { localStorage.setItem(RECENT_KEY, JSON.stringify(recentNames)); } catch (e) {}
+  }
   let lastTrackKey = null;
   let trackSince = 0;       // performance.now() when the current track first appeared
   let trackOffset = 0;      // seconds into the song when it was identified
@@ -248,14 +265,8 @@
     for (const it of list) {
       if (!it || !it.url || !it.name) continue;
       const prev = prevByName.get(it.name);
-      next.push({ name: String(it.name), url: String(it.url), mtime: prev ? prev.mtime : 0, fp: prev ? prev.fp : undefined });
-    }
-    // modification times (newest first) - best effort, silently skipped when unavailable
-    const mtimeFolder = folder === "cache" ? (appDirFromLocation() ? appDirFromLocation() + "/cache" : "") : folder;
-    if (mtimeFolder) {
-      await Promise.all(next.map(async (it) => {
-        if (!it.mtime) it.mtime = await readMtime(mtimeFolder, it.name);
-      }));
+      const mt = Number(it.mtime) || (prev ? prev.mtime : 0);
+      next.push({ name: String(it.name), url: String(it.url), mtime: mt, fp: prev ? prev.fp : undefined });
     }
     if (!mounted || seq !== scanSeq) return;
     await Promise.all(next.map(async (it) => {
@@ -282,8 +293,16 @@
   function buildCollection() {
     // returns [{key, url, fp, live}] - the whole collection in display order (before the 45 cut)
     const cache = cacheItems.slice();
+    const rank = new Map();
+    recentNames.forEach((n, idx) => rank.set(n, idx));
     const haveMtime = cache.some((c) => c.mtime > 0);
-    if (haveMtime) cache.sort((a, b) => (b.mtime - a.mtime) || a.name.localeCompare(b.name));
+    cache.sort((a, b) => {
+      const ra = rank.has(a.name) ? rank.get(a.name) : 1e9;
+      const rb = rank.has(b.name) ? rank.get(b.name) : 1e9;
+      if (ra !== rb) return ra - rb;
+      if (haveMtime && b.mtime !== a.mtime) return b.mtime - a.mtime;
+      return a.name.localeCompare(b.name);
+    });
     const used = new Set();
     const front = [];
     for (const art of seen) {
@@ -298,8 +317,13 @@
         }
         if (best > 3) match = null;
       }
-      if (match) { used.add(match.name); front.push({ key: "c:" + match.name, url: match.url, fp: match.fp }); }
-      else front.push({ key: "a:" + art.url.slice(-64) + ":" + art.url.length, url: art.url, fp: fp });
+      if (match) {
+        used.add(match.name);
+        recordRecentName(match.name);
+        front.push({ key: "c:" + match.name, url: match.url, fp: match.fp });
+      } else {
+        front.push({ key: "a:" + art.url.slice(-64) + ":" + art.url.length, url: art.url, fp: fp });
+      }
     }
     const rest = cache.filter((c) => !used.has(c.name)).map((c) => ({ key: "c:" + c.name, url: c.url, fp: c.fp }));
     let all = front.concat(rest);
@@ -844,7 +868,7 @@
     if (count === 0) label = "0 RECORDS IN COLLECTION";
     else if (count === 1) label = "1 RECORD COLLECTED";
     else label = count + " RECORDS IN CACHE";
-    if (overflow > 0) label += "  \u00b7  SHOWING " + CAPACITY + (cfg.order === "shuffle" ? " SHUFFLED" : " MOST RECENT");
+    if (overflow > 0) label += "  \u00b7  SHOWING " + CAPACITY + (cfg.order === "shuffle" ? " SHUFFLED" : (cacheItems.some((c) => c.mtime > 0) ? " MOST RECENT" : ""));
     els.index.textContent = label;
 
     renderHero(st, t, standUrl, showTrack, stand, standKey);
@@ -970,6 +994,7 @@
       live = liveRef;
       mounted = true;
       specLoadPrefs();
+      loadRecentNames();
       specLastT = 0;
       cfg = normalizeConfig(window.DISCPLAY_THEME_CONFIG || null);
       finish = FINISHES[cfg.finish];
