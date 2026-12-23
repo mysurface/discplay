@@ -263,7 +263,6 @@
     if (!mounted || seq !== scanSeq) return;
     cacheItems = next;
     cacheFolderUsed = folder;
-    wallSig = "";
     update();
   }
 
