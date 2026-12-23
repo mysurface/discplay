@@ -1,0 +1,22 @@
+{
+  "id": "vinylwall",
+  "label": "Vinyl Wall",
+  "name": "Vinyl Wall",
+  "chrome": "autohide",
+  "controls": "chrome",
+  "settings": [
+    {"key": "finish", "label": "Wall Finish", "type": "select", "default": "walnut",
+     "options": [
+       {"value": "walnut", "label": "Listening Bar · Dark Walnut"},
+       {"value": "oak", "label": "Tokyo Record Shop · Warm Oak"},
+       {"value": "slate", "label": "Acoustic Slate · Midnight Ribbed"}
+     ]},
+    {"key": "cache_folder", "label": "Album Art Folder (blank = DiscPlay cache)", "type": "folder", "default": "",
+     "help": "Leave blank to show the album covers DiscPlay saves in its own cache folder."},
+    {"key": "order", "label": "Wall Order", "type": "select", "default": "recent",
+     "options": [
+       {"value": "recent", "label": "Most Recent First"},
+       {"value": "shuffle", "label": "Shuffle"}
+     ]}
+  ]
+}

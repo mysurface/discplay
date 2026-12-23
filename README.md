@@ -133,6 +133,12 @@ DiscPlay.exe is an unsigned open-source release. Click **More info** -> **Run an
 
 All settings and play history live inside the cache\ folder beside DiscPlay.exe. You can move the whole folder anywhere, or quit DiscPlay and delete cache\ to start fresh.
 
+### 7. How do I install extra theme packages without updating DiscPlay.exe?
+
+1. Download the theme `.zip` (for example `discplay_theme_vinylwall_v1.0.0.zip` from the Releases page).
+2. Extract it directly into the `ui\` folder next to `DiscPlay.exe`, so it creates `ui\themes\<theme-name>\` (for Vinyl Wall: `ui\themes\vinylwall\` with `theme.json`, `theme.css`, and `theme.js`).
+3. Restart DiscPlay, then select the new theme under **Tray -> Theme**. No `DiscPlay.exe` update is needed.
+
 ---
 
 ## For Developers (Source & Release Build)

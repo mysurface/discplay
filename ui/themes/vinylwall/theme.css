@@ -1,0 +1,46 @@
+/* Vinyl Wall theme pack - Chanelle Moon's "DiscPlay · Vinyl Wall Theme" design.
+   Everything is drawn inside one 1600 x 900 SVG stage that scales to the window. */
+
+.vw-root {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: #131110;
+  font-family: "Segoe UI", "Inter", system-ui, sans-serif;
+}
+.vw-root[data-finish="oak"] { background: #E2DBD0; }
+.vw-root[data-finish="slate"] { background: #101318; }
+
+.vw-stage {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.vw-sleeve { cursor: pointer; }
+.vw-sleeve .vw-lift { transition: transform 0.18s ease; }
+.vw-sleeve:hover .vw-lift { transform: translateY(-6px); }
+
+.vw-hero-swap { animation: vw-swap 0.45s ease-out; }
+@keyframes vw-swap {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+/* Title bar tint per finish (only visible when the bar is shown). */
+html[data-theme="vinylwall"] .titlebar {
+  background: linear-gradient(180deg, rgba(28, 25, 23, 0.96), rgba(19, 17, 16, 0.96));
+  border-bottom-color: rgba(217, 179, 106, 0.25);
+}
+html[data-theme="vinylwall"] .brand-name,
+html[data-theme="vinylwall"] .theme-pick,
+html[data-theme="vinylwall"] .toggle,
+html[data-theme="vinylwall"] .win-btn { color: #D8CBB8; }
+html[data-theme="vinylwall"] .brand-mark { color: #D9B36A; }
+html[data-theme="vinylwall"] .btn { color: #F1E8DA; border-color: #6B5E50; }
+html[data-theme="vinylwall"] .btn-primary { background: #D9B36A; border-color: #D9B36A; color: #2A1F10; }
+html[data-theme="vinylwall"] .btn-primary.is-on { background: transparent; color: #D9B36A; }
+html[data-theme="vinylwall"] .select { background: #1C1917; color: #F1E8DA; border-color: #6B5E50; }
+html[data-theme="vinylwall"] .select option { background: #1C1917; color: #F1E8DA; }
