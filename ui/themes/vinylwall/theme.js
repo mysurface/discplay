@@ -836,7 +836,7 @@
     const wall = wallPool.slice(0, CAPACITY);
     const overflow = Math.max(0, wallPool.length - CAPACITY);
 
-    const sig = wall.map((c) => c.key).join(",") + "|" + standKey + "|" + cfg.finish;
+    const sig = wall.map((c) => c.key + "=" + c.url).join(",") + "|" + standKey + "|" + cfg.finish;
     if (sig !== wallSig) {
       wallSig = sig;
       clear(els.wall);
